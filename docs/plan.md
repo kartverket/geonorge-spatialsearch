@@ -27,6 +27,13 @@ first reference evaluation ([experiment-log.md](experiment-log.md)).
 Turrutebasen via WFS 2.0 (GML read by GDAL/pyogrio), count and stability checks, per-part
 drop guard, reference evaluation for lines.
 
+## Slice 4 — Download API and Atom (done)
+
+Brannstasjoner via the Geonorge Download API (national GML), Naturvernområder via Atom
+(Trøndelag GPKG filtered to the pilot bbox), reference evaluation for real polygons.
+All four curated datasets are indexed. Turrutebasen moved to the Download API national
+file (user decision); lookup join order fixed for large snapshots.
+
 ## Map client (done)
 
 React + OpenLayers test client in `frontend/` (draw/edit polygon, search, candidates /
@@ -34,10 +41,7 @@ no cell match / unknown, query and matching cells, scopes, dataset registry).
 
 ## Later slices (not started)
 
-1. Geonorge Download API (Brannstasjoner; possibly a more stable source for Turrutebasen)
-   and Atom (Naturvernområder polygons), read with pyogrio/GDAL.
-2. Reference evaluation for polygons once acquired.
-3. Extend the evaluation (`experiments/eval_reference.py`) to multi-dataset queries and
+1. Extend the evaluation (`experiments/eval_reference.py`) to multi-dataset queries and
    more realistic query placement.
 
 ## Explicitly out of scope for now

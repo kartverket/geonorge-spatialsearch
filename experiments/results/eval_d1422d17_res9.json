@@ -1,25 +1,25 @@
 {
-  "run_at": "2026-12-06T01:12:40+00:00",
+  "run_at": "2026-12-06T01:37:38+00:00",
   "dataset": {
     "uuid": "d1422d17-6d95-4ef1-96ab-8af31744dd63",
     "title": "Turrutebasen",
     "scope": {
-      "type": "bbox",
-      "bbox": [
-        10.2,
-        63.35,
-        10.6,
-        63.48
-      ],
-      "description": "Trondheim pilot bbox (bounded extraction, not national coverage)"
+      "type": "full",
+      "description": "complete national file (Hele landet)"
     }
   },
+  "query_bbox": [
+    10.2,
+    63.35,
+    10.6,
+    63.48
+  ],
   "source": {
-    "mechanism": "wfs",
-    "source": "https://wfs.geonorge.no/skwms1/wfs.turogfriluftsruter",
-    "retrieved_at": "2026-12-06T01:12:36+00:00"
+    "mechanism": "geonorge_download",
+    "source": "https://nedlasting.geonorge.no/api/order",
+    "retrieved_at": "2026-12-06T01:35:23+00:00"
   },
-  "feature_count": 675,
+  "feature_count": 175791,
   "index": {
     "index_scheme": "h3",
     "resolution": 9,
@@ -27,12 +27,12 @@
     "epsilon_deg": 1e-05,
     "h3_version": "4.5.1",
     "coordinate_convention": "WGS84 lon/lat (x=longitude, y=latitude), planar edges",
-    "cell_count": 650,
-    "sqlite_bytes_single_dataset": 77824
+    "cell_count": 311158,
+    "sqlite_bytes_single_dataset": 15060992
   },
   "timing_s": {
-    "acquisition_live": 16.09,
-    "index_build_and_publish": 0.402
+    "acquisition_live": 33.33,
+    "index_build_and_publish": 124.982
   },
   "reference": "Shapely 2 STRtree intersects, planar lon/lat, closed sets",
   "metric_notes": "precision/recall are null when the denominator is 0; latency is in-process search() after the store is warm",
@@ -47,8 +47,8 @@
       "precision": 0.4318,
       "recall": 1.0,
       "median_query_cells": 3.0,
-      "search_latency_ms_median_warm": 1.12,
-      "search_latency_ms_p95_warm": 1.28
+      "search_latency_ms_median_warm": 1.06,
+      "search_latency_ms_p95_warm": 1.22
     },
     "local_2km": {
       "queries": 200,
@@ -59,8 +59,8 @@
       "precision": 0.8896,
       "recall": 1.0,
       "median_query_cells": 48.5,
-      "search_latency_ms_median_warm": 2.15,
-      "search_latency_ms_p95_warm": 2.89
+      "search_latency_ms_median_warm": 2.12,
+      "search_latency_ms_p95_warm": 2.92
     },
     "larger_10km": {
       "queries": 200,
@@ -71,8 +71,8 @@
       "precision": 0.9796,
       "recall": 1.0,
       "median_query_cells": 674.0,
-      "search_latency_ms_median_warm": 13.04,
-      "search_latency_ms_p95_warm": 23.87
+      "search_latency_ms_median_warm": 12.92,
+      "search_latency_ms_p95_warm": 24.88
     }
   },
   "false_negatives": [],

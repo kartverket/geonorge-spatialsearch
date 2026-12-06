@@ -4,12 +4,20 @@ not normalise geometry or compute cells.
 
 from __future__ import annotations
 
+import email.utils
+import hashlib
 import io
 import json
+import shutil
+import tempfile
+import time
+import warnings
+import zipfile
 import urllib.request
 import xml.etree.ElementTree as ET
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from datetime import UTC
 from pathlib import Path
 from urllib.parse import urlencode, urljoin
 
@@ -37,6 +45,9 @@ class Extraction:
     warnings: list[str] = field(default_factory=list)
     # Features per collection / feature type, used to detect suspicious drops.
     part_counts: dict[str, int] = field(default_factory=dict)
+    # True when the source product is larger than the declared bbox scope: the indexer
+    # then keeps only features intersecting the scope bbox (and counts the rest).
+    filter_to_scope: bool = False
 
 
 def _feature_id(feat: dict, i: int) -> str:
@@ -206,32 +217,80 @@ WFS_NS = "http://www.opengis.net/wfs/2.0"
 FetchBytes = Callable[[str], bytes]
 
 
-def _wfs_root(doc: bytes, url: str) -> tuple[dict[str, str], int]:
-    """Root attributes of a WFS 2.0 response and its number of wfs:member children.
+GML_MEMBER_TAGS = {"member", "featureMember"}
 
-    Only the XML envelope is inspected here; feature content is read by GDAL.
+
+def _local(tag: str) -> str:
+    return tag.rsplit("}", 1)[-1]
+
+
+def _gml_envelope(doc: bytes | Path, url: str, root_tags: set[str]) -> tuple[dict[str, str], int]:
+    """Root attributes of a GML/WFS feature collection and its number of feature members.
+
+    Counts ``wfs:member``/``gml:featureMember`` (one feature each) and the children of
+    ``gml:featureMembers``. Only the XML envelope is inspected; features are read by GDAL.
     """
     attrs: dict[str, str] = {}
     members = 0
     depth = 0
+    in_members_block = False
     try:
-        for event, el in ET.iterparse(io.BytesIO(doc), events=("start", "end")):
+        source = io.BytesIO(doc) if isinstance(doc, bytes) else str(doc)
+        for event, el in ET.iterparse(source, events=("start", "end")):
             if event == "start":
                 depth += 1
                 if depth == 1:
-                    if el.tag != f"{{{WFS_NS}}}FeatureCollection":
+                    if el.tag not in root_tags:
                         text = " ".join("".join(el.itertext()).split())[:300] if el.tag.endswith("ExceptionReport") else ""
-                        raise AcquisitionError(f"{url}: expected wfs:FeatureCollection, got {el.tag} {text}".strip())
+                        raise AcquisitionError(f"{url}: unexpected root element {el.tag} {text}".strip())
                     attrs = dict(el.attrib)
-            else:
-                if depth == 2 and el.tag == f"{{{WFS_NS}}}member":
+                elif depth == 2:
+                    in_members_block = _local(el.tag) == "featureMembers"
+                continue
+            if depth == 2:
+                if _local(el.tag) in GML_MEMBER_TAGS:
                     members += 1
-                if depth == 2:
-                    el.clear()
-                depth -= 1
+                el.clear()
+            elif depth == 3 and in_members_block:
+                members += 1
+                el.clear()
+            depth -= 1
     except ET.ParseError as exc:
         raise AcquisitionError(f"{url}: invalid XML: {exc}") from exc
     return attrs, members
+
+
+WFS_ROOT = {f"{{{WFS_NS}}}FeatureCollection"}
+GML_ROOTS = WFS_ROOT | {"{http://www.opengis.net/gml/3.2}FeatureCollection"}
+
+
+def _wfs_root(doc: bytes, url: str) -> tuple[dict[str, str], int]:
+    return _gml_envelope(doc, url, WFS_ROOT)
+
+
+def _read_gml(doc: bytes | Path, prefix: str) -> tuple[list[tuple[str, dict | None]], set[str], dict[str, int]]:
+    """Read all layers of a GML document with GDAL. Returns features, layer CRSs and
+    per-layer feature counts."""
+    import pyogrio
+    import pyogrio.raw
+
+    # Never fetch remote application schemas (GDAL >= 3.10); only geometry and gml_id are used.
+    pyogrio.set_gdal_config_options({"GML_DOWNLOAD_SCHEMA": "NO"})
+    out: list[tuple[str, dict | None]] = []
+    crs: set[str] = set()
+    counts: dict[str, int] = {}
+    for layer, _ in pyogrio.list_layers(doc):
+        meta, _, wkb, fields = pyogrio.raw.read(doc, layer=layer, columns=["gml_id"])
+        if meta["crs"]:
+            crs.add(meta["crs"])
+        names = list(meta["fields"])
+        ids = fields[names.index("gml_id")] if "gml_id" in names else [None] * len(wkb)
+        for i, (fid, w) in enumerate(zip(ids, wkb)):
+            out.append(
+                (f"{prefix}/{fid if fid is not None else f'{layer}#{i}'}", None if w is None else shapely.geometry.mapping(shapely.from_wkb(w)))
+            )
+        counts[layer] = len(wkb)
+    return out, crs, counts
 
 
 def _bbox_param(scope_bbox, pad: float, bbox_crs: str) -> str:
@@ -254,7 +313,7 @@ def acquire_wfs(acquisition: dict, scope: dict, fetch_bytes: FetchBytes = http_g
     reads must all agree, and a second hits request after the GetFeature must
     return the same count (detects source changes during extraction).
     """
-    import pyogrio.raw
+    import pyogrio
 
     url = acquisition["url"].rstrip("?")
     type_names = acquisition.get("type_names")
@@ -285,15 +344,8 @@ def acquire_wfs(acquisition: dict, scope: dict, fetch_bytes: FetchBytes = http_g
         get_url = f"{url}?{urlencode({**params, 'srsName': srs_name})}"
         doc = fetch_bytes(get_url)
         attrs, members = _wfs_root(doc, get_url)
-        fids: list[str] = []
-        geoms: list[dict | None] = []
-        if members:
-            meta, _, wkb, fields = pyogrio.raw.read(doc, columns=["gml_id"], DOWNLOAD_SCHEMA="NO")
-            names = list(meta["fields"])
-            ids = fields[names.index("gml_id")] if "gml_id" in names else [None] * len(wkb)
-            for i, (fid, w) in enumerate(zip(ids, wkb)):
-                fids.append(f"{type_name}/{fid if fid is not None else f'#{i}'}")
-                geoms.append(None if w is None else shapely.geometry.mapping(shapely.from_wkb(w)))
+        feats = _read_gml(doc, type_name)[0] if members else []
+        geoms = [g for _, g in feats]
         if not (expected == members == len(geoms)):
             raise AcquisitionError(
                 f"{type_name}: hits={expected}, wfs:member={members}, read by GDAL={len(geoms)}; incomplete or unreadable"
@@ -301,7 +353,7 @@ def acquire_wfs(acquisition: dict, scope: dict, fetch_bytes: FetchBytes = http_g
         after = _wfs_root(fetch_bytes(hits_url), hits_url)[0].get("numberMatched")
         if after != matched:
             raise AcquisitionError(f"{type_name}: numberMatched changed from {matched} to {after} during extraction")
-        features.extend(zip(fids, geoms))
+        features.extend(feats)
         per_type[type_name] = {
             "hits_url": hits_url,
             "get_url": get_url,
@@ -384,7 +436,335 @@ def acquire_ogc_api_features(acquisition: dict, scope: dict, fetch_json: FetchJs
     )
 
 
-def acquire(acquisition: dict, scope: dict, base_dir: Path) -> Extraction:
+# --- Geonorge Download API (nedlasting) -------------------------------------------------
+
+REL = "http://rel.geonorge.no/download/"
+MAX_ZIP_UNCOMPRESSED = 2 * 1024 * 1024 * 1024  # zip-bomb guard
+
+
+@dataclass
+class HttpClient:
+    """HTTP operations used by the Download API adapter (injected in tests)."""
+
+    get_json: Callable[[str], dict | list]
+    post_json: Callable[[str, dict], dict]
+    get_file: Callable[[str], tuple[bytes, dict[str, str]]]
+    sleep: Callable[[float], None] = time.sleep
+
+
+def _open(req: urllib.request.Request, timeout: float):
+    try:
+        return urllib.request.urlopen(req, timeout=timeout)
+    except OSError as exc:
+        raise AcquisitionError(f"{req.get_method()} {req.full_url} failed: {exc}") from exc
+
+
+def _plain_get_json(url: str) -> dict | list:
+    req = urllib.request.Request(url, headers={"Accept": "application/json", "User-Agent": USER_AGENT})
+    with _open(req, 60) as resp:
+        try:
+            return json.loads(resp.read())
+        except ValueError as exc:
+            raise AcquisitionError(f"GET {url}: invalid JSON: {exc}") from exc
+
+
+def _post_json(url: str, body: dict) -> dict:
+    req = urllib.request.Request(
+        url,
+        data=json.dumps(body).encode(),
+        method="POST",
+        headers={"Content-Type": "application/json", "Accept": "application/json", "User-Agent": USER_AGENT},
+    )
+    with _open(req, 60) as resp:
+        try:
+            return json.loads(resp.read())
+        except ValueError as exc:
+            raise AcquisitionError(f"POST {url}: invalid JSON: {exc}") from exc
+
+
+def _get_file(url: str) -> tuple[bytes, dict[str, str]]:
+    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+    with _open(req, 300) as resp:
+        return resp.read(), {k.lower(): v for k, v in resp.headers.items()}
+
+
+DEFAULT_HTTP = HttpClient(_plain_get_json, _post_json, _get_file)
+
+
+def _link(doc: dict, rel: str, what: str) -> str:
+    for link in doc.get("_links") or []:
+        if link.get("rel") == REL + rel and link.get("href"):
+            return link["href"]
+    raise AcquisitionError(f"{what}: no link with rel {REL + rel}")
+
+
+def _gml_from_zip(data: bytes, name: str, tmpdir: Path) -> list[tuple[str, Path]]:
+    """Stream the .gml members of a zip to fixed file names in ``tmpdir``."""
+    try:
+        zf = zipfile.ZipFile(io.BytesIO(data))
+    except zipfile.BadZipFile as exc:
+        raise AcquisitionError(f"{name}: not a zip file: {exc}") from exc
+    infos = zf.infolist()
+    if sum(i.file_size for i in infos) > MAX_ZIP_UNCOMPRESSED:
+        raise AcquisitionError(f"{name}: uncompressed size exceeds {MAX_ZIP_UNCOMPRESSED} bytes")
+    members = sorted((i for i in infos if i.filename.lower().endswith(".gml") and not i.is_dir()), key=lambda i: i.filename)
+    if not members:
+        raise AcquisitionError(f"{name}: no .gml file in archive ({[i.filename for i in infos]})")
+    out = []
+    for n, info in enumerate(members):
+        path = tmpdir / f"member_{n}.gml"  # never use archive paths on disk
+        with zf.open(info) as src, open(path, "wb") as dst:
+            shutil.copyfileobj(src, dst, 1 << 20)
+        out.append((info.filename, path))
+    return out
+
+
+def acquire_geonorge_download(
+    acquisition: dict, scope: dict, dataset_uuid: str, http: HttpClient = DEFAULT_HTTP
+) -> Extraction:
+    """Order and read one file product through a Geonorge Download API endpoint.
+
+    Endpoints are discovered from the capabilities document via ``rel`` links (the
+    hrefs differ per agency). The area/projection/format combination is checked
+    against the area code list before ordering; an empty ``files`` list, a file
+    that never becomes ready, a GML member count that differs from what GDAL reads,
+    or a CRS other than the ordered projection are errors.
+
+    Only national files (area type ``landsdekkende``) with scope ``full`` are
+    supported in this slice: the extraction then is the complete product.
+    """
+    uuid = acquisition.get("metadata_uuid", dataset_uuid)
+    area, projection, fmt = acquisition["area"], str(acquisition["projection"]), acquisition["format"]
+    if area.get("type") != "landsdekkende" or scope.get("type") != "full":
+        raise AcquisitionError("only national files (area type 'landsdekkende') with scope 'full' are supported")
+    if fmt != "GML":
+        raise AcquisitionError(f"format {fmt!r} not supported; use GML")
+    caps_url = acquisition["capabilities_url"].rstrip("/") + "/" + uuid
+    caps = http.get_json(caps_url)
+    if not isinstance(caps, dict):
+        raise AcquisitionError(f"{caps_url}: unexpected capabilities response")
+    areas = http.get_json(_link(caps, "area", caps_url))
+    match = [a for a in areas if a.get("type") == area["type"] and str(a.get("code")) == str(area["code"])]
+    if not match:
+        raise AcquisitionError(f"area {area} not offered for {uuid}")
+    offered = {(str(p.get("code")), f.get("name")) for p in match[0].get("projections") or [] for f in p.get("formats") or []}
+    if (projection, fmt) not in offered:
+        raise AcquisitionError(f"projection {projection} / format {fmt} not offered for area {area}; offered: {sorted(offered)}")
+    order_url = _link(caps, "order", caps_url)
+    order = http.post_json(
+        order_url,
+        {
+            "orderLines": [
+                {
+                    "metadataUuid": uuid,
+                    "areas": [{"code": str(area["code"]), "type": area["type"], "name": area.get("name", "")}],
+                    "projections": [{"code": projection}],
+                    "formats": [{"name": fmt}],
+                }
+            ]
+        },
+    )
+    files = [
+        f for f in order.get("files") or []
+        if str(f.get("area")) == str(area["code"]) and str(f.get("projection")) == projection and f.get("format") == fmt
+    ]
+    if not files:
+        raise AcquisitionError(f"order {order.get('referenceNumber')} returned no matching files; refusing to treat as empty")
+    polls = int(acquisition.get("max_polls", 12))
+    while any(f.get("status") != "ReadyForDownload" for f in files):
+        if polls <= 0:
+            raise AcquisitionError(f"order {order.get('referenceNumber')}: files not ready: {[f.get('status') for f in files]}")
+        polls -= 1
+        http.sleep(float(acquisition.get("poll_seconds", 5)))
+        self_url = next((l["href"] for l in order.get("_links") or [] if l.get("rel") == "self"), None)
+        if not self_url:
+            raise AcquisitionError(f"order {order.get('referenceNumber')}: no self link to poll")
+        order = http.get_json(self_url)
+        wanted = {x.get("fileId") for x in files}
+        files = [f for f in order.get("files") or [] if f.get("fileId") in wanted]
+        if len(files) != len(wanted):
+            raise AcquisitionError(f"order {order.get('referenceNumber')}: files disappeared while polling")
+    features: list[tuple[str, dict | None]] = []
+    file_prov, part_counts = [], {}
+    for f in files:
+        data, headers = http.get_file(f["downloadUrl"])
+        with tempfile.TemporaryDirectory() as tmp:
+            for gml_name, path in _gml_from_zip(data, f.get("name", "file"), Path(tmp)):
+                _, members = _gml_envelope(path, gml_name, GML_ROOTS)
+                feats, crs, layer_counts = _read_gml(path, gml_name)
+                if members != len(feats):
+                    raise AcquisitionError(f"{gml_name}: {members} GML members but GDAL read {len(feats)}")
+                if crs - {f"EPSG:{projection}"}:
+                    raise AcquisitionError(f"{gml_name}: CRS {sorted(crs)} differs from ordered EPSG:{projection}")
+                features.extend(feats)
+                for layer, n in layer_counts.items():
+                    part_counts[layer] = part_counts.get(layer, 0) + n
+        file_prov.append(
+            {
+                "name": f.get("name"),
+                "file_id": f.get("fileId"),
+                "download_url": f.get("downloadUrl"),
+                "bytes": len(data),
+                "sha256": hashlib.sha256(data).hexdigest(),
+                "last_modified": headers.get("last-modified"),
+                "etag": headers.get("etag"),
+            }
+        )
+    last_modified = [p["last_modified"] for p in file_prov if p["last_modified"]]
+    return Extraction(
+        features=features,
+        crs=f"EPSG:{projection}",
+        axis_order="xy",  # EUREF89 UTM: east/north in GML and in the EPSG definition
+        scope=scope,
+        provenance={
+            "mechanism": "geonorge_download",
+            "source": order_url,
+            "order_reference": order.get("referenceNumber"),
+            "area": area,
+            "projection": projection,
+            "format": fmt,
+            "files": file_prov,
+            "retrieved_at": utcnow(),
+            "source_updated_at": _http_date_to_iso(max(last_modified, key=_http_date_to_iso)) if last_modified else None,
+            "source_updated_basis": "HTTP Last-Modified of the downloaded file" if last_modified else None,
+            "crs": f"EPSG:{projection}",
+            "axis_order": "xy",
+        },
+        complete=True,
+        advertised_count=None,
+        warnings=["file product: no independent feature count is published; GML member count checked against GDAL"],
+        part_counts=part_counts,
+    )
+
+
+def _http_date_to_iso(value: str) -> str:
+    return email.utils.parsedate_to_datetime(value).astimezone(UTC).isoformat(timespec="seconds")
+
+
+# --- Atom feed with file products ------------------------------------------------------
+
+ATOM_NS = "{http://www.w3.org/2005/Atom}"
+
+
+def _read_vector_file(path: Path, layers: list[str], prefix: str) -> tuple[list[tuple[str, dict | None]], dict[str, int], set[str]]:
+    """Read allowlisted layers of a file GDAL can open (e.g. GeoPackage)."""
+    import pyogrio
+    import pyogrio.raw
+
+    with warnings.catch_warnings():
+        # Measured (M) geometries are read without M; recorded in provenance instead.
+        warnings.filterwarnings("ignore", message="Measured \\(M\\) geometry types are not supported")
+        return _read_layers(path, layers, prefix)
+
+
+def _read_layers(path: Path, layers: list[str], prefix: str) -> tuple[list[tuple[str, dict | None]], dict[str, int], set[str]]:
+    import pyogrio
+    import pyogrio.raw
+
+    available = {name for name, _ in pyogrio.list_layers(path)}
+    missing = [l for l in layers if l not in available]
+    if missing:
+        raise AcquisitionError(f"{path.name}: layers {missing} not found; available {sorted(available)}")
+    feats: list[tuple[str, dict | None]] = []
+    counts: dict[str, int] = {}
+    crs: set[str] = set()
+    for layer in layers:
+        info = pyogrio.read_info(path, layer=layer)
+        meta, fids, wkb, _ = pyogrio.raw.read(path, layer=layer, read_geometry=True, return_fids=True, force_2d=True, columns=[])
+        if info["features"] != len(wkb):
+            raise AcquisitionError(f"{path.name}/{layer}: layer reports {info['features']} features, read {len(wkb)}")
+        if meta["crs"]:
+            crs.add(meta["crs"])
+        for fid, w in zip(fids, wkb):
+            feats.append((f"{prefix}/{layer}/{fid}", None if w is None else shapely.geometry.mapping(shapely.from_wkb(w))))
+        counts[layer] = len(wkb)
+    return feats, counts, crs
+
+
+def acquire_atom(acquisition: dict, scope: dict, http: HttpClient = DEFAULT_HTTP) -> Extraction:
+    """Download one file product selected from an Atom dataset feed.
+
+    Exactly one entry must carry all configured category terms (format, CRS, area).
+    The download must match the entry's advertised length; allowlisted layers are
+    read with GDAL. If the scope is a bbox the product may cover more (e.g. a
+    county file), so ``filter_to_scope`` is set.
+    """
+    feed_url = acquisition["url"]
+    terms = set(acquisition["entry_terms"])
+    feed_bytes, feed_headers = http.get_file(feed_url)
+    try:
+        root = ET.fromstring(feed_bytes)
+    except ET.ParseError as exc:
+        raise AcquisitionError(f"{feed_url}: invalid XML: {exc}") from exc
+    if root.tag != ATOM_NS + "feed":
+        raise AcquisitionError(f"{feed_url}: not an Atom feed ({root.tag})")
+    entries = [e for e in root.findall(ATOM_NS + "entry") if terms <= {c.get("term") for c in e.findall(ATOM_NS + "category")}]
+    if len(entries) != 1:
+        raise AcquisitionError(f"{feed_url}: {len(entries)} entries match {sorted(terms)}; expected exactly 1")
+    entry = entries[0]
+    links = [l for l in entry.findall(ATOM_NS + "link") if l.get("rel", "alternate") == "alternate" and l.get("href")]
+    if len(links) != 1:
+        raise AcquisitionError(f"{feed_url}: entry has {len(links)} download links; expected 1")
+    href, length = links[0].get("href"), links[0].get("length")
+    data, headers = http.get_file(href)
+    if length is not None and int(length) != len(data):
+        raise AcquisitionError(f"{href}: downloaded {len(data)} bytes, feed advertises {length}")
+    if scope.get("type") not in ("bbox", "full"):
+        raise AcquisitionError(f"scope type {scope.get('type')!r} cannot be used for extraction")
+    suffix = acquisition.get("member_suffix", ".gpkg").lower()
+    try:
+        zf = zipfile.ZipFile(io.BytesIO(data))
+    except zipfile.BadZipFile as exc:
+        raise AcquisitionError(f"{href}: not a zip file: {exc}") from exc
+    if sum(i.file_size for i in zf.infolist()) > MAX_ZIP_UNCOMPRESSED:
+        raise AcquisitionError(f"{href}: uncompressed size exceeds {MAX_ZIP_UNCOMPRESSED} bytes")
+    members = [i for i in zf.infolist() if i.filename.lower().endswith(suffix) and not i.is_dir()]
+    if len(members) != 1:
+        raise AcquisitionError(f"{href}: {len(members)} '{suffix}' files in archive; expected 1")
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / ("data" + suffix)  # never use archive paths on disk
+        path.write_bytes(zf.read(members[0]))
+        features, counts, crs = _read_vector_file(path, list(acquisition["layers"]), members[0].filename)
+    expected_crs = acquisition["crs"]
+    if crs - {expected_crs}:
+        raise AcquisitionError(f"{href}: CRS {sorted(crs)} differs from expected {expected_crs}")
+    last_modified = headers.get("last-modified")
+    return Extraction(
+        features=features,
+        crs=expected_crs,
+        axis_order="xy",
+        scope=scope,
+        provenance={
+            "mechanism": "atom",
+            "source": feed_url,
+            "feed_updated": root.findtext(ATOM_NS + "updated"),
+            "entry_id": entry.findtext(ATOM_NS + "id"),
+            "entry_updated": entry.findtext(ATOM_NS + "updated"),  # no timezone in the feed; kept raw
+            "entry_terms": sorted(terms),
+            "file": {
+                "url": href,
+                "bytes": len(data),
+                "sha256": hashlib.sha256(data).hexdigest(),
+                "last_modified": last_modified,
+                "etag": headers.get("etag"),
+                "member": members[0].filename,
+            },
+            "layers": counts,
+            "geometry_handling": "read with GDAL force_2d; Z and M values dropped",
+            "retrieved_at": utcnow(),
+            "source_updated_at": _http_date_to_iso(last_modified) if last_modified else None,
+            "source_updated_basis": "HTTP Last-Modified of the downloaded file" if last_modified else None,
+            "crs": expected_crs,
+            "axis_order": "xy",
+        },
+        complete=True,
+        warnings=["file product: no independent feature count is published; GDAL layer count checked"],
+        part_counts=counts,
+        filter_to_scope=scope.get("type") == "bbox",
+    )
+
+
+def acquire(acquisition: dict, scope: dict, base_dir: Path, dataset_uuid: str | None = None) -> Extraction:
     """Dispatch on the configured acquisition type."""
     kind = acquisition.get("type")
     if kind == "local_file":
@@ -399,4 +779,10 @@ def acquire(acquisition: dict, scope: dict, base_dir: Path) -> Extraction:
         return acquire_ogc_api_features(acquisition, scope)
     if kind == "wfs":
         return acquire_wfs(acquisition, scope)
+    if kind == "atom":
+        return acquire_atom(acquisition, scope)
+    if kind == "geonorge_download":
+        if dataset_uuid is None and "metadata_uuid" not in acquisition:
+            raise AcquisitionError("geonorge_download needs the dataset metadata UUID")
+        return acquire_geonorge_download(acquisition, scope, dataset_uuid or acquisition["metadata_uuid"])
     raise AcquisitionError(f"acquisition type {kind!r} is not implemented in this prototype slice")

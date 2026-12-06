@@ -1,0 +1,85 @@
+{
+  "run_at": "2026-12-06T01:39:58+00:00",
+  "dataset": {
+    "uuid": "d1422d17-6d95-4ef1-96ab-8af31744dd63",
+    "title": "Turrutebasen",
+    "scope": {
+      "type": "full",
+      "description": "complete national file (Hele landet)"
+    }
+  },
+  "query_bbox": [
+    8.5,
+    62.5,
+    12.5,
+    64.5
+  ],
+  "source": {
+    "mechanism": "geonorge_download",
+    "source": "https://nedlasting.geonorge.no/api/order",
+    "retrieved_at": "2026-12-06T01:38:11+00:00"
+  },
+  "feature_count": 175791,
+  "index": {
+    "index_scheme": "h3",
+    "resolution": 8,
+    "method_version": "h3-v4-planar-lonlat-dwithin-v1",
+    "epsilon_deg": 1e-05,
+    "h3_version": "4.5.1",
+    "coordinate_convention": "WGS84 lon/lat (x=longitude, y=latitude), planar edges",
+    "cell_count": 100004,
+    "sqlite_bytes_single_dataset": 4870144
+  },
+  "timing_s": {
+    "acquisition_live": 32.36,
+    "index_build_and_publish": 99.783
+  },
+  "reference": "Shapely 2 STRtree intersects, planar lon/lat, closed sets",
+  "metric_notes": "precision/recall are null when the denominator is 0; latency is in-process search() after the store is warm",
+  "seed": 20261206,
+  "results": {
+    "site_200m": {
+      "queries": 200,
+      "tp": 9,
+      "fp": 36,
+      "fn": 0,
+      "tn": 155,
+      "precision": 0.2,
+      "recall": 1.0,
+      "median_query_cells": 2.0,
+      "search_latency_ms_median_warm": 1.25,
+      "search_latency_ms_p95_warm": 1.48
+    },
+    "local_2km": {
+      "queries": 200,
+      "tp": 52,
+      "fp": 16,
+      "fn": 0,
+      "tn": 132,
+      "precision": 0.7647,
+      "recall": 1.0,
+      "median_query_cells": 11.0,
+      "search_latency_ms_median_warm": 1.59,
+      "search_latency_ms_p95_warm": 1.88
+    },
+    "larger_10km": {
+      "queries": 200,
+      "tp": 125,
+      "fp": 7,
+      "fn": 0,
+      "tn": 68,
+      "precision": 0.947,
+      "recall": 1.0,
+      "median_query_cells": 118.5,
+      "search_latency_ms_median_warm": 4.35,
+      "search_latency_ms_p95_warm": 7.48
+    }
+  },
+  "false_negatives": [],
+  "env": {
+    "python": "3.13.9",
+    "h3": "4.5.1",
+    "shapely": "2.2.0",
+    "machine": "x86_64"
+  }
+}

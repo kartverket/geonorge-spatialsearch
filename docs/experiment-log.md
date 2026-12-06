@@ -86,3 +86,72 @@ LineString 656 + Point 19; both runs acquired the same 675):
 Index: res 8 → 192 cells, res 9 → 650 cells. No false negatives for real lines (the
 cover checks cell/line intersection, not vertices). Precision is higher than for the
 point dataset at the same query sizes because route lines occupy contiguous cells.
+
+## 2026-12-06 — slice 4: Download API (Brannstasjoner) and Atom (Naturvernområder)
+
+**Acquisition**: Brannstasjoner national GML (43.5 KB zip) → 638 points, 638 cells (res 8),
+≈ 0.5 s live. Naturvernområder Trøndelag GPKG (4.8 MB zip) → 417 MultiPolygons, 4 intersect
+the pilot bbox (413 skipped as outside scope), 52 cells (res 8), ≈ 1.2 s live, 0 repairs.
+Full index of all four curated datasets (`gss index --strict`): 22.9 s wall time, all succeeded.
+
+**Reference evaluation** (same seed/generator; queries in the pilot bbox; Brannstasjoner with
+`--query-bbox 10.2 63.35 10.6 63.48` because its scope is `full`):
+
+| dataset | res | query size | TP | FP | FN | TN | precision | recall |
+|---|---|---|---|---|---|---|---|---|
+| Brannstasjoner (points) | 8 | ~200 m | 0 | 2 | 0 | 198 | 0.0 | null |
+| | 8 | ~2 km | 9 | 13 | 0 | 178 | 0.409 | 1.0 |
+| | 8 | ~10 km | 120 | 20 | 0 | 60 | 0.857 | 1.0 |
+| | 9 | ~200 m | 0 | 1 | 0 | 199 | 0.0 | null |
+| | 9 | ~2 km | 9 | 5 | 0 | 186 | 0.643 | 1.0 |
+| | 9 | ~10 km | 120 | 7 | 0 | 73 | 0.945 | 1.0 |
+| Naturvernområder (polygons) | 8 | ~200 m | 7 | 9 | 0 | 184 | 0.438 | 1.0 |
+| | 8 | ~2 km | 22 | 12 | 0 | 166 | 0.647 | 1.0 |
+| | 8 | ~10 km | 112 | 17 | 0 | 71 | 0.868 | 1.0 |
+| | 9 | ~200 m | 7 | 2 | 0 | 191 | 0.778 | 1.0 |
+| | 9 | ~2 km | 22 | 4 | 0 | 174 | 0.846 | 1.0 |
+| | 9 | ~10 km | 112 | 10 | 0 | 78 | 0.918 | 1.0 |
+
+Index sizes: Brannstasjoner 638 cells at both resolutions (one station per cell);
+Naturvernområder 52 (res 8) / 249 (res 9). Across all four datasets, 2 resolutions and 3
+query sizes (7 200 queries), no false negatives were observed. With few positives (e.g. 7–9
+TP for small queries) precision estimates are uncertain.
+
+## 2026-12-06 — slice 4b: Turrutebasen national file; lookup fix
+
+**Acquisition/index** (Download API national GML, res 8): 175 791 features (171 980 lines,
+9 811 points) → 100 004 cells; `gss index` wall 129 s (cover 96 s), peak RSS 1.56 GB; SQLite
+store with all four datasets 5.1 MB. Res 9: 311 158 cells (15 MB single-dataset store),
+build + publish 125 s.
+
+**Lookup query plan** (D18): one query cell against the 100k-cell snapshot: 6.85 ms with
+`JOIN` (full occupancy scan), 0.02 ms with `CROSS JOIN` (primary-key probe). End-to-end
+`search()` on the four-dataset store, warm median of 10, after the fix:
+
+| query | query cells | candidates | latency |
+|---|---|---|---|
+| ~200 m site | 1 | 2 | 1.2 ms (7.9 ms before fix) |
+| 0.08° × 0.04° | 54 | 4 | 2.3 ms (9.3 ms) |
+| 0.5° × 0.25° | 1 574 | 4 | 23.9 ms (31.1 ms) |
+| 2° × 1° | 23 956 | 4 | 362.6 ms (347.3 ms) |
+
+The largest query is dominated by computing the query cover, not the lookup.
+
+**Reference evaluation, Turrutebasen national** (seed 20261206, 200 queries per class):
+
+| query area | res | query size | TP | FP | FN | TN | precision | recall |
+|---|---|---|---|---|---|---|---|---|
+| pilot bbox | 8 | ~200 m | 19 | 52 | 0 | 129 | 0.268 | 1.0 |
+| | 8 | ~2 km | 145 | 29 | 0 | 26 | 0.833 | 1.0 |
+| | 8 | ~10 km | 192 | 6 | 0 | 2 | 0.970 | 1.0 |
+| | 9 | ~200 m | 19 | 25 | 0 | 156 | 0.432 | 1.0 |
+| | 9 | ~2 km | 145 | 18 | 0 | 37 | 0.890 | 1.0 |
+| | 9 | ~10 km | 192 | 4 | 0 | 4 | 0.980 | 1.0 |
+| Trøndelag [8.5, 62.5, 12.5, 64.5] | 8 | ~200 m | 9 | 36 | 0 | 155 | 0.200 | 1.0 |
+| | 8 | ~2 km | 52 | 16 | 0 | 132 | 0.765 | 1.0 |
+| | 8 | ~10 km | 125 | 7 | 0 | 68 | 0.947 | 1.0 |
+
+The pilot-bbox counts are identical to the WFS run (slice 3), consistent with both
+distributions holding the same features there. The res-8 pilot run started before the
+lookup fix, so its latencies (6.8–10.2 ms median) are not comparable; the other runs used
+the fixed plan. Results in `experiments/results/` and `experiments/results/trondelag/`.

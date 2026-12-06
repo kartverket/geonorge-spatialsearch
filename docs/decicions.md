@@ -105,8 +105,22 @@ east/north CRS (EPSG:25833) and treated with `axis_order: authority`; the bbox i
 the CRS's authority order. Rejected: GDAL's WFS driver (it would hide paging/count
 handling from us); a hand-written GML parser (AGENTS.md).
 
-The Download API and Atom are not implemented; those datasets fail explicitly and are
-reported as `unknown`.
+Geonorge Download API: endpoints from capabilities `_links` by `rel`; the requested
+area/projection/format must be in the area code list before ordering; empty `files`,
+files that do not become ready (polling the order `self` link), GML member count ≠
+features read by GDAL, or a CRS other than the ordered projection are errors. Only national
+files with scope `full` in this slice. `.gml` zip members are streamed to fixed file names in
+a temporary directory (2 GiB uncompressed limit as zip-bomb guard), never to archive paths;
+GDAL and the envelope counter read from that file. Part counts are per GML layer.
+
+Atom: exactly one entry must match the configured category terms; download size must
+equal the advertised `length`; exactly one member with the configured suffix; allowlisted
+layers only; the GDAL layer feature count must equal the features read; CRS must match.
+The GeoPackage is written to a temporary file with a fixed name and read with GDAL.
+
+File products have no independently published feature count, so completeness rests on
+the file being the complete product (plus the checks above). Provenance records sha256,
+size, ETag and `Last-Modified` of the file.
 
 ## D12 Bounded pilot scope
 Extraction is bounded to one pilot bbox (Trondheim, lon 10.2–10.6, lat 63.35–63.48)
@@ -140,6 +154,33 @@ features in the active snapshot returns zero (`--allow-part-drops` overrides); p
 counts are stored in snapshot stats. Not covered: a first import during a reload, and
 partial (non-zero) reloads on later refreshes. File-based distributions (Download
 API/Atom) are expected to be more stable and are preferred for the remaining datasets.
+
+## D16 File products larger than the scope
+When a source only offers products larger than the pilot scope (Naturvernområder:
+Trøndelag county file), the extraction is marked `filter_to_scope` and the indexer keeps
+features whose normalised lon/lat geometry intersects the scope bbox; the rest are
+counted as `features_outside_scope_skipped`, not silently dropped. Intersecting features
+are kept whole (their cells outside the scope are indexed too). The containing area
+(county) must cover the scope bbox; this is checked by geography, not automatically.
+Brannstasjoner and Turrutebasen use national files instead (scope `full`; Turrutebasen by
+explicit user choice over a county file, see D17). Rejected:
+server-side polygon clipping (`supportsPolygonSelection`), which would cut geometries and
+needs e-mail delivery.
+
+## D17 Turrutebasen distribution
+Switched from the WFS (not listed in metadata, observed mid-reload) to the Download API
+national GML file (listed in metadata, versioned). Options offered: county file filtered to
+the pilot bbox (9 MB), national file (74 MB), keep WFS; the user chose the national file.
+Cost: 498 MB GML, ~33 s download + read, ~100 s cover computation, 1.56 GB peak RSS, 100 004
+cells at res 8. The drop guard only compares snapshots from the same mechanism (part names
+differ between WFS and file products).
+
+## D18 Lookup join order
+The occupancy table is cell-first (`PRIMARY KEY (cell_id, snapshot_id)`), but with a plain
+`JOIN` SQLite planned a full scan of `occupancy` via `occupancy_by_snapshot` (6.9 ms for one
+query cell once a 100k-cell snapshot existed). The lookup uses `CROSS JOIN`, which fixes the
+join order in SQLite, so each query cell is a primary-key probe (0.02 ms). A test asserts the
+query plan.
 
 ## Assumptions (unverified)
 * Planar lon/lat edges are an acceptable geometry model for Norwegian source data at

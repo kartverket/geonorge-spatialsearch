@@ -1,0 +1,91 @@
+{
+  "run_at": "2026-12-06T01:23:57+00:00",
+  "dataset": {
+    "uuid": "5857ec0a-8d2c-4cd8-baa2-0dc54ae213b4",
+    "title": "Naturvernområder",
+    "scope": {
+      "type": "bbox",
+      "bbox": [
+        10.2,
+        63.35,
+        10.6,
+        63.48
+      ],
+      "description": "Trondheim pilot bbox (bounded extraction, not national coverage)"
+    }
+  },
+  "query_bbox": [
+    10.2,
+    63.35,
+    10.6,
+    63.48
+  ],
+  "source": {
+    "mechanism": "atom",
+    "source": "https://pgisnedlasting.blob.core.windows.net/data/atom/datasett/vern.xml",
+    "retrieved_at": "2026-12-06T01:23:54+00:00"
+  },
+  "feature_count": 417,
+  "index": {
+    "index_scheme": "h3",
+    "resolution": 9,
+    "method_version": "h3-v4-planar-lonlat-dwithin-v1",
+    "epsilon_deg": 1e-05,
+    "h3_version": "4.5.1",
+    "coordinate_convention": "WGS84 lon/lat (x=longitude, y=latitude), planar edges",
+    "cell_count": 249,
+    "sqlite_bytes_single_dataset": 53248
+  },
+  "timing_s": {
+    "acquisition_live": 1.24,
+    "index_build_and_publish": 0.171
+  },
+  "reference": "Shapely 2 STRtree intersects, planar lon/lat, closed sets",
+  "metric_notes": "precision/recall are null when the denominator is 0; latency is in-process search() after the store is warm",
+  "seed": 20261206,
+  "results": {
+    "site_200m": {
+      "queries": 200,
+      "tp": 7,
+      "fp": 2,
+      "fn": 0,
+      "tn": 191,
+      "precision": 0.7778,
+      "recall": 1.0,
+      "median_query_cells": 3.0,
+      "search_latency_ms_median_warm": 1.08,
+      "search_latency_ms_p95_warm": 1.24
+    },
+    "local_2km": {
+      "queries": 200,
+      "tp": 22,
+      "fp": 4,
+      "fn": 0,
+      "tn": 174,
+      "precision": 0.8462,
+      "recall": 1.0,
+      "median_query_cells": 48.5,
+      "search_latency_ms_median_warm": 2.1,
+      "search_latency_ms_p95_warm": 2.89
+    },
+    "larger_10km": {
+      "queries": 200,
+      "tp": 112,
+      "fp": 10,
+      "fn": 0,
+      "tn": 78,
+      "precision": 0.918,
+      "recall": 1.0,
+      "median_query_cells": 674.0,
+      "search_latency_ms_median_warm": 12.35,
+      "search_latency_ms_p95_warm": 23.56
+    }
+  },
+  "false_negatives": [],
+  "env": {
+    "python": "3.13.9",
+    "h3": "4.5.1",
+    "shapely": "2.2.0",
+    "machine": "x86_64"
+  }
+}

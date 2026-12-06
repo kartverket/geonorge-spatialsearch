@@ -1,0 +1,85 @@
+{
+  "run_at": "2026-12-06T01:20:43+00:00",
+  "dataset": {
+    "uuid": "0ccce81d-a72e-46ca-8bd9-57b362376485",
+    "title": "Brannstasjoner",
+    "scope": {
+      "type": "full",
+      "description": "complete national file (Hele landet)"
+    }
+  },
+  "query_bbox": [
+    10.2,
+    63.35,
+    10.6,
+    63.48
+  ],
+  "source": {
+    "mechanism": "geonorge_download",
+    "source": "https://nedlasting.geonorge.no/api/order",
+    "retrieved_at": "2026-12-06T01:20:40+00:00"
+  },
+  "feature_count": 638,
+  "index": {
+    "index_scheme": "h3",
+    "resolution": 9,
+    "method_version": "h3-v4-planar-lonlat-dwithin-v1",
+    "epsilon_deg": 1e-05,
+    "h3_version": "4.5.1",
+    "coordinate_convention": "WGS84 lon/lat (x=longitude, y=latitude), planar edges",
+    "cell_count": 638,
+    "sqlite_bytes_single_dataset": 69632
+  },
+  "timing_s": {
+    "acquisition_live": 0.51,
+    "index_build_and_publish": 0.029
+  },
+  "reference": "Shapely 2 STRtree intersects, planar lon/lat, closed sets",
+  "metric_notes": "precision/recall are null when the denominator is 0; latency is in-process search() after the store is warm",
+  "seed": 20261206,
+  "results": {
+    "site_200m": {
+      "queries": 200,
+      "tp": 0,
+      "fp": 1,
+      "fn": 0,
+      "tn": 199,
+      "precision": 0.0,
+      "recall": null,
+      "median_query_cells": 3.0,
+      "search_latency_ms_median_warm": 1.06,
+      "search_latency_ms_p95_warm": 1.23
+    },
+    "local_2km": {
+      "queries": 200,
+      "tp": 9,
+      "fp": 5,
+      "fn": 0,
+      "tn": 186,
+      "precision": 0.6429,
+      "recall": 1.0,
+      "median_query_cells": 48.5,
+      "search_latency_ms_median_warm": 2.07,
+      "search_latency_ms_p95_warm": 2.83
+    },
+    "larger_10km": {
+      "queries": 200,
+      "tp": 120,
+      "fp": 7,
+      "fn": 0,
+      "tn": 73,
+      "precision": 0.9449,
+      "recall": 1.0,
+      "median_query_cells": 674.0,
+      "search_latency_ms_median_warm": 13.23,
+      "search_latency_ms_p95_warm": 23.15
+    }
+  },
+  "false_negatives": [],
+  "env": {
+    "python": "3.13.9",
+    "h3": "4.5.1",
+    "shapely": "2.2.0",
+    "machine": "x86_64"
+  }
+}

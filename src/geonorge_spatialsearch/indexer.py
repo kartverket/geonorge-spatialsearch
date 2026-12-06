@@ -7,6 +7,8 @@ from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass
 
+from shapely.geometry import box
+
 from .acquisition import Extraction, acquire
 from .cells import CellPolicy, UnsupportedGeometryError, cover
 from .config import Config, DatasetConfig
@@ -36,11 +38,20 @@ def build_cells(extraction: Extraction, policy: CellPolicy, region: Region) -> B
     repairs: list[str] = []
     errors: list[str] = []
     no_geometry = 0
+    outside_scope = 0
+    scope_box = None
+    if extraction.filter_to_scope:
+        if extraction.scope.get("type") != "bbox":
+            raise IndexBuildError("filter_to_scope requires a bbox scope")
+        scope_box = box(*extraction.scope["bbox"])
     for fid, gj in extraction.features:
         try:
             norm = normalize_source_geometry(gj, transform, region)
             if norm.geometry is None:
                 no_geometry += 1
+                continue
+            if scope_box is not None and not norm.geometry.intersects(scope_box):
+                outside_scope += 1
                 continue
             if norm.repair_note:
                 repairs.append(f"{fid}: {norm.repair_note}")
@@ -54,6 +65,7 @@ def build_cells(extraction: Extraction, policy: CellPolicy, region: Region) -> B
     stats = {
         "feature_count": len(extraction.features),
         "features_without_geometry": no_geometry,
+        "features_outside_scope_skipped": outside_scope,
         "geometry_types": dict(sorted(types.items())),
         "repaired_count": len(repairs),
         "repairs": repairs[:50],
@@ -68,7 +80,9 @@ def build_cells(extraction: Extraction, policy: CellPolicy, region: Region) -> B
 
 def check_part_drops(store: Store, uuid: str, extraction: Extraction) -> None:
     active = next((d["active_snapshot"] for d in store.datasets() if d["uuid"] == uuid), None)
-    previous = (active or {}).get("stats", {}).get("part_counts") or {}
+    if not active or active["provenance"].get("mechanism") != extraction.provenance.get("mechanism"):
+        return  # part names are only comparable within the same acquisition mechanism
+    previous = active.get("stats", {}).get("part_counts") or {}
     dropped = [f"{p} ({n} -> 0)" for p, n in sorted(previous.items()) if n > 0 and extraction.part_counts.get(p, 0) == 0]
     if dropped:
         raise IndexBuildError(f"source parts became empty: {', '.join(dropped)}; use --allow-part-drops if this is real")
@@ -103,7 +117,7 @@ def refresh_dataset(
     store.record_attempt_start(dataset.uuid)
     try:
         if acquire_fn is None:
-            extraction = acquire(dataset.acquisition, dataset.scope, config.base_dir)
+            extraction = acquire(dataset.acquisition, dataset.scope, config.base_dir, dataset.uuid)
         else:
             extraction = acquire_fn(dataset)
         if not allow_part_drops:

@@ -65,6 +65,14 @@ CREATE INDEX IF NOT EXISTS occupancy_by_snapshot ON occupancy (snapshot_id);
 """
 
 
+# CROSS JOIN fixes SQLite's join order: probe occupancy by its (cell_id, ...) primary key
+# for each query cell. With a plain JOIN the planner chose to scan all occupancy rows
+# (measured 6.9 ms vs 0.02 ms for one query cell against a 100k-cell snapshot).
+LOOKUP_SQL = """SELECT d.uuid, o.cell_id FROM q
+    CROSS JOIN occupancy o ON o.cell_id = q.cell_id
+    JOIN datasets d ON d.active_snapshot_id = o.snapshot_id"""
+
+
 class IndexMismatchError(RuntimeError):
     pass
 
@@ -272,11 +280,7 @@ class Store:
         with self._connect() as con:
             con.execute("CREATE TEMP TABLE q (cell_id TEXT PRIMARY KEY) WITHOUT ROWID")
             con.executemany("INSERT OR IGNORE INTO q VALUES (?)", ((c,) for c in cells))
-            rows = con.execute(
-                """SELECT d.uuid, o.cell_id FROM q
-                   JOIN occupancy o ON o.cell_id = q.cell_id
-                   JOIN datasets d ON d.active_snapshot_id = o.snapshot_id"""
-            ).fetchall()
+            rows = con.execute(LOOKUP_SQL).fetchall()
         out: dict[str, set[str]] = {}
         for uuid, cell in rows:
             out.setdefault(uuid, set()).add(cell)

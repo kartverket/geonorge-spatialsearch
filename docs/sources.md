@@ -18,9 +18,9 @@ All four UUIDs resolve, titles match `config/datasets.yaml`, `AccessIsOpendata=t
 
 | Dataset | Original config | Listed in metadata | Decision |
 |---|---|---|---|
-| Brannstasjoner | `geonorge_download` | Geonorge Download API (FGDB, GML, SOSI, PostGIS; county/municipality/national); Atom feeds per format | keep; **not implemented** |
-| Turrutebasen | `wfs` `wfs.geonorge.no/skwms1/wfs.turogfriluftsruter` | Download API (FGDB, GML, GPX, SOSI, PostGIS); Atom feeds; WMS. **No WFS listed.** | WFS exists but is not linked from the dataset record; **implemented** (see below). The Download API is the better-documented alternative |
-| Naturvernområder | `atom` `.../atom/atom_tjenestefeed.xml` | Download API (Miljødirektoratet), own download page, ArcGIS REST, Atom `.../atom/datasett/vern.xml` | the configured URL is a **service-level** feed covering many datasets; switched to the dataset-level feed from metadata; **not implemented** |
+| Brannstasjoner | `geonorge_download` | Geonorge Download API (FGDB, GML, SOSI, PostGIS; county/municipality/national); Atom feeds per format | **implemented**: national GML file, scope `full` |
+| Turrutebasen | `wfs` `wfs.geonorge.no/skwms1/wfs.turogfriluftsruter` | Download API (FGDB, GML, GPX, SOSI, PostGIS); Atom feeds; WMS. **No WFS listed.** | WFS adapter implemented and evaluated, then **replaced by the Download API national GML file** (decision 2026-12-06, after the WFS instability below) |
+| Naturvernområder | `atom` `.../atom/atom_tjenestefeed.xml` | Download API (Miljødirektoratet), own download page, ArcGIS REST, Atom `.../atom/datasett/vern.xml` | the configured URL is a **service-level** feed covering many datasets; switched to the dataset-level feed from metadata; **implemented**: Trøndelag GPKG, filtered to the pilot bbox |
 | Grunnvannsborehull | `ogc_api_features` `geo.ngu.no/api/features/grunnvannborehull` | exactly this (`OGC:API-Features`), plus Download API, Atom | **implemented** |
 
 ## Grunnvannsborehull OGC API Features contract (verified)
@@ -69,8 +69,53 @@ All four UUIDs resolve, titles match `config/datasets.yaml`, `AccessIsOpendata=t
   2025-02-26), consistent with a bulk reload in progress (not confirmed with the provider).
   During such a reload, hits and GetFeature agree, so count checks alone cannot detect it.
 
+## Brannstasjoner — Geonorge Download API (verified 2026-12-06)
+
+* Capabilities `https://nedlasting.geonorge.no/api/capabilities/<uuid>`; endpoints are taken from
+  `_links` by `rel` (`http://rel.geonorge.no/download/area`, `.../order`), as the official
+  documentation (https://nedlasting.geonorge.no/help/documentation) prescribes.
+* Areas: `landsdekkende` 0000, 11 `fylke`, 351 `kommune`; projections 25832/25833/25835/3035/4258;
+  formats FGDB, GML, SOSI, PostGIS. National file offered in 25833 (FGDB/SOSI/GML/PostGIS).
+* `POST /api/order` without e-mail returns `files[]` with `status: ReadyForDownload` immediately
+  for this open dataset; the download URL 302-redirects to a zip (43.5 KB) with one GML 3.2
+  file (`gml:FeatureCollection` / `gml:featureMember`, `urn:ogc:def:crs:EPSG::25833`), 638
+  `app:Brannstasjon` points.
+* The documentation states that a non-matching area/projection/format returns an empty
+  `files` list; the adapter treats that as an error.
+* `Last-Modified` of the national file changed from 2026-12-05 01:19:01 to 2026-12-06 01:18:43
+  UTC between two orders an hour apart (different ETag and size): the file appears to be
+  regenerated nightly. `source_updated_at` therefore means "file generated", not "data edited".
+
+## Naturvernområder — Atom feed (verified 2026-12-06)
+
+* Dataset feed `.../atom/datasett/vern.xml` (`up` link: the service feed; `describedby`: the
+  Kartkatalog record). 2 536 entries, one per format × area × CRS, each with Atom categories
+  (CRS URI, format, area code) and one `alternate` link with `length`.
+* Selected entry: categories `50` (Trøndelag), `GPKG`, `.../EPSG:25833`; zip 4 792 847 bytes
+  (equals the advertised `length`), one 16 MB GeoPackage. Entry `updated` values have no
+  time zone (feed `updated` 06:00:59 vs HTTP `Last-Modified` 05:01:10 GMT suggests local
+  time); kept raw. The national GPKG is ~52 MB.
+* GeoPackage layers: `Naturvernområde` (417 MultiPolygon, the protected areas),
+  `Naturverngrense` (2 821 boundary lines), `Teiggrensepunkt` (2 058 boundary points), all
+  EPSG:25833, "Measured 3D" (Z+M). Only `Naturvernområde` is allowlisted: the other layers
+  describe the boundaries of the same areas. Z and M are dropped.
+* The pilot bbox lies entirely inside Trøndelag (nearest other county is far west of
+  lon 10.2), so the county file covers the declared scope. 4 of 417 areas intersect it.
+
+## Turrutebasen — Download API national file (in use)
+
+* National GML/EPSG:25833 zip 74 255 795 bytes (`Last-Modified` 2026-12-03 05:08 GMT, matching the
+  catalogue `DateUpdated` 2026-12-03); one GML file of 497 928 301 bytes.
+  (Trøndelag file: 9 091 443 bytes, 2026-12-02 — not used.)
+* Layers: Fotrute 138 724, Sykkelrute 11 959, Skiløype 12 868, AnnenRute 2 429 (LineString),
+  RuteInfoPunkt 9 811 (Point); total 175 791 = number of `gml:featureMember` elements.
+  All five layers are read; the drop guard works per layer.
+* In the pilot bbox the reference evaluation gives exactly the same TP/FP/FN/TN as the
+  final WFS extraction (675 features), i.e. the two distributions agree there.
+
 ## Pilot scope
 
-All four datasets declare the scope bbox `[10.2, 63.35, 10.6, 63.48]` (lon/lat,
-Trondheim). Only features retrieved for this bbox are indexed; queries outside it get
-`unknown` for the dataset, never `no_cell_match`.
+Grunnvannsborehull and Naturvernområder declare the scope bbox
+`[10.2, 63.35, 10.6, 63.48]` (lon/lat, Trondheim). Only features intersecting it are indexed;
+queries outside it get `unknown` for the dataset, never `no_cell_match`. Brannstasjoner and
+Turrutebasen are indexed from complete national files and declare scope `full`.

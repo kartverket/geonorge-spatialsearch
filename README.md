@@ -6,10 +6,10 @@ in **H3 cells shared with the polygon**. Source data is indexed offline; search
 uses only the precomputed dataset–cell occupancy. The governing specification is
 [AGENTS.md](AGENTS.md).
 
-**Status:** slice 3. Synthetic fixtures plus two real sources bounded to a Trondheim pilot
-bbox: Grunnvannsborehull (NGU, OGC API Features, points) and Turrutebasen (Kartverket, WFS 2.0,
-lines). Brannstasjoner and Naturvernområder are verified as open but their acquisition
-(Download API, Atom) is not implemented yet; searches report them as `unknown`. See [docs/plan.md](docs/plan.md) and [docs/sources.md](docs/sources.md).
+**Status:** slice 4. Synthetic fixtures plus all four curated datasets: Grunnvannsborehull
+(NGU, OGC API Features, points) and Naturvernområder (Miljødirektoratet, Atom/GeoPackage,
+polygons) bounded to a Trondheim pilot bbox; Brannstasjoner (DSB, points) and Turrutebasen
+(Kartverket, lines) from complete national files via the Geonorge Download API. See [docs/plan.md](docs/plan.md) and [docs/sources.md](docs/sources.md).
 
 ## Setup
 
@@ -42,10 +42,11 @@ curl -s -X POST localhost:8000/search -H 'content-type: application/json' \
 ## Real data (bounded pilot)
 
 ```bash
-uv run gss --config config/datasets.yaml --db data/real.sqlite index    # live fetch, ~1.5k points + ~0.7k lines
+uv run gss --config config/datasets.yaml --db data/real.sqlite index    # live fetch: ~80 MB download, ~2.5 min, ~1.6 GB RAM
 uv run gss --config config/datasets.yaml --db data/real.sqlite search examples/query_trondheim.geojson
 uv run pytest -m live                                                  # opt-in live service test
 uv run python experiments/eval_reference.py --dataset 82cd33ef-52dd-4c83-b2d6-e55a0941b33b [--resolution 9]
+# datasets with scope 'full' need a query area, e.g. --query-bbox 10.2 63.35 10.6 63.48
 ```
 
 The evaluation compares candidates with direct Shapely intersection on the same acquired
@@ -75,7 +76,7 @@ cd frontend && npm install && npm run dev      # http://localhost:5173
 
 | Path | Concern |
 |---|---|
-| `src/geonorge_spatialsearch/acquisition.py` | source adapters (local GeoJSON, OGC API Features, WFS 2.0/GML) + provenance |
+| `src/geonorge_spatialsearch/acquisition.py` | source adapters (local GeoJSON, OGC API Features, WFS 2.0/GML, Geonorge Download API, Atom) + provenance |
 | `geometry.py` | CRS / axis-order normalisation to lon/lat, validation, repair logging, supported region |
 | `cells.py` | the shared cell-selection policy (indexing and search) |
 | `indexer.py` | extraction → cells → snapshot; failure recording |
@@ -91,8 +92,9 @@ cd frontend && npm install && npm run dev      # http://localhost:5173
 
 ## Known limitations
 
-* Two real datasets (points, lines), Trondheim pilot bbox only. Download API and Atom are not implemented,
-  so no real polygons yet.
+* Mixed scope: Grunnvannsborehull and Naturvernområder cover only the Trondheim bbox; Brannstasjoner and
+  Turrutebasen are national. The Download API adapter supports national files only; Atom one file per dataset.
+* Very large query polygons are slow (≈0.36 s for ~24k query cells), dominated by the query cover.
 * Live sources can change or be partially loaded during extraction (observed for the Turrutebasen WFS);
   count/stability checks and a drop guard catch some, not all, such cases (docs/decicions.md D15).
 * At resolution 8, candidates for site-sized queries (~200 m) are mostly false positives

@@ -69,6 +69,8 @@ def main() -> None:
     ap.add_argument("--seed", type=int, default=20261206)
     ap.add_argument("--resolution", type=int, help="override index resolution")
     ap.add_argument("--out", default=str(ROOT / "experiments" / "results"))
+    ap.add_argument("--query-bbox", type=float, nargs=4, metavar=("MINLON", "MINLAT", "MAXLON", "MAXLAT"),
+                    help="where to place queries; required when the dataset scope is not a bbox")
     args = ap.parse_args()
 
     cfg = load_config(args.config)
@@ -77,10 +79,12 @@ def main() -> None:
 
         cfg.policy = CellPolicy(args.resolution)
     d = cfg.dataset(args.dataset)
-    assert d.scope.get("type") == "bbox", "evaluation needs a bbox scope"
+    query_bbox = args.query_bbox or (d.scope.get("bbox") if d.scope.get("type") == "bbox" else None)
+    if query_bbox is None:
+        ap.error("dataset scope is not a bbox; pass --query-bbox")
 
     t0 = time.perf_counter()
-    extraction = acquire(d.acquisition, d.scope, cfg.base_dir)
+    extraction = acquire(d.acquisition, d.scope, cfg.base_dir, d.uuid)
     t_acq = time.perf_counter() - t0
     transform = SourceTransform(extraction.crs, extraction.axis_order)
     geoms = [normalize_source_geometry(g, transform, cfg.region).geometry for _, g in extraction.features]
@@ -103,7 +107,7 @@ def main() -> None:
             tp = fp = fn = tn = 0
             lat_ms, qcells = [], []
             for i in range(args.queries):
-                q = random_query(rng, d.scope["bbox"], side)
+                q = random_query(rng, query_bbox, side)
                 ref = len(tree.query(q, predicate="intersects")) > 0
                 t = time.perf_counter()
                 res = search(store, mapping(q), cfg.region, cfg.limits)
@@ -132,6 +136,7 @@ def main() -> None:
     report = {
         "run_at": datetime.now(UTC).isoformat(timespec="seconds"),
         "dataset": {"uuid": d.uuid, "title": d.title, "scope": d.scope},
+        "query_bbox": list(query_bbox),
         "source": {k: extraction.provenance.get(k) for k in ("mechanism", "source", "retrieved_at")},
         "feature_count": len(extraction.features),
         "index": {**store.policy.describe(), "cell_count": out.stats["cell_count"], "sqlite_bytes_single_dataset": db_bytes},

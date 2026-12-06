@@ -43,10 +43,15 @@ datasets:
     eligibility: open
     license: NLOD 1.0
     geometry_types: [Point]
-    scope: *pilot
+    scope:  # national file product: the extraction is the complete dataset
+      type: full
+      description: complete national file (Hele landet)
     acquisition:
-      type: geonorge_download  # not implemented yet
-      url: https://nedlasting.geonorge.no/api/capabilities/
+      type: geonorge_download  # listed in metadata as GEONORGE:DOWNLOAD
+      capabilities_url: https://nedlasting.geonorge.no/api/capabilities/
+      area: {type: landsdekkende, code: "0000", name: Hele landet}
+      projection: 25833
+      format: GML
 
   - name: Turrutebasen
     uuid: d1422d17-6d95-4ef1-96ab-8af31744dd63
@@ -54,22 +59,18 @@ datasets:
     eligibility: open
     license: CC BY 4.0
     geometry_types: [LineString, MultiLineString, Point]
-    scope: *pilot
+    scope:  # national file product: the extraction is the complete dataset
+      type: full
+      description: complete national file (Hele landet)
     acquisition:
-      type: wfs  # WFS 2.0 (deegree); exists but is not listed in the dataset metadata
-      url: https://wfs.geonorge.no/skwms1/wfs.turogfriluftsruter
-      version: 2.0.0
-      namespaces:
-        app: http://skjema.geonorge.no/SOSI/produktspesifikasjon/TurOgFriluftsruter/20171210
-      type_names:  # explicit allowlist: all 5 feature types advertised
-        - app:Fotrute
-        - app:Skiløype
-        - app:Sykkelrute
-        - app:AnnenRute
-        - app:RuteInfoPunkt
-      srs_name: urn:ogc:def:crs:EPSG::25833  # east/north; avoids lat/lon ambiguity
-      bbox_crs: urn:ogc:def:crs:EPSG::4258   # bbox sent in authority order (lat, lon)
-      bbox_pad_deg: 0.001
+      # Download API is the distribution listed in the metadata. The WFS adapter
+      # (wfs.geonorge.no/skwms1/wfs.turogfriluftsruter) also works but was observed
+      # mid-reload (docs/sources.md); it is no longer used for this dataset.
+      type: geonorge_download
+      capabilities_url: https://nedlasting.geonorge.no/api/capabilities/
+      area: {type: landsdekkende, code: "0000", name: Hele landet}
+      projection: 25833
+      format: GML
 
   - name: Naturvernområder
     uuid: 5857ec0a-8d2c-4cd8-baa2-0dc54ae213b4
@@ -79,5 +80,12 @@ datasets:
     geometry_types: [Polygon, MultiPolygon]
     scope: *pilot
     acquisition:
-      type: atom  # not implemented yet; dataset-level feed from metadata
+      type: atom  # dataset-level feed listed in metadata
       url: https://pgisnedlasting.blob.core.windows.net/data/atom/datasett/vern.xml
+      entry_terms:  # Atom category terms selecting exactly one file: Trøndelag (contains the pilot bbox), GPKG, EPSG:25833
+        - "50"
+        - GPKG
+        - http://www.opengis.net/def/crs/EPSG/0/EPSG:25833
+      member_suffix: .gpkg
+      layers: [Naturvernområde]  # allowlist; boundary lines/points layers are parts of the same areas
+      crs: EPSG:25833

@@ -122,8 +122,38 @@ def test_part_that_becomes_empty_fails_refresh_unless_allowed(store, config):
         return e
 
     ok = refresh(store, config, ex({"a": 1, "b": 1}))
+    other_mechanism = ex({"c": 2})
+    other_mechanism.provenance = {**other_mechanism.provenance, "mechanism": "other"}
+    assert refresh(store, config, other_mechanism).status == "succeeded"  # different part names are not drops
+    ok = refresh(store, config, ex({"a": 1, "b": 1}))
     out = refresh(store, config, ex({"a": 2, "b": 0}))
     assert out.status == "failed" and "b (1 -> 0)" in out.error
     assert active(store)["active_snapshot"]["id"] == ok.snapshot_id
     allowed = refresh_dataset(store, config.dataset(UUID_POINTS), config, acquire_fn=lambda _: ex({"a": 2, "b": 0}), allow_part_drops=True)
     assert allowed.status == "succeeded"
+
+
+def test_filter_to_scope_keeps_only_features_intersecting_scope(store, config):
+    inside = {"type": "Polygon", "coordinates": [[[10.39, 63.42], [10.41, 63.42], [10.41, 63.43], [10.39, 63.42]]]}
+    crossing = {"type": "LineString", "coordinates": [[10.55, 63.45], [10.70, 63.45]]}
+    outside = {"type": "Point", "coordinates": [11.0, 63.6]}
+    e = extraction([inside, crossing, outside])
+    e.scope = {"type": "bbox", "bbox": [10.2, 63.35, 10.6, 63.48]}
+    e.filter_to_scope = True
+    out = refresh(store, config, e)
+    assert out.stats["features_outside_scope_skipped"] == 1 and out.stats["feature_count"] == 3
+    import h3
+
+    assert h3.latlng_to_cell(63.6, 11.0, 8) not in store.snapshot_cells(out.snapshot_id)
+    assert h3.latlng_to_cell(63.45, 10.68, 8) in store.snapshot_cells(out.snapshot_id)  # crossing line kept whole
+
+
+def test_lookup_probes_occupancy_by_cell_primary_key(store, config):
+    from geonorge_spatialsearch.store import LOOKUP_SQL
+
+    refresh(store, config, extraction([PT_A, PT_B]))
+    with sqlite3.connect(store.path) as con:
+        con.execute("CREATE TEMP TABLE q (cell_id TEXT PRIMARY KEY) WITHOUT ROWID")
+        plan = [r[3] for r in con.execute("EXPLAIN QUERY PLAN " + LOOKUP_SQL)]
+    assert any(step.startswith("SEARCH o USING PRIMARY KEY (cell_id=?)") for step in plan), plan
+    assert not any(step.startswith("SCAN o") for step in plan), plan
