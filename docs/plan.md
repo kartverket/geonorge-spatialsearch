@@ -22,13 +22,17 @@ Verified the four curated datasets against the catalogue ([sources.md](sources.m
 bounded OGC API Features acquisition (Grunnvannsborehull, Trondheim pilot bbox), and ran the
 first reference evaluation ([experiment-log.md](experiment-log.md)).
 
+## Map client (done)
+
+React + OpenLayers test client in `frontend/` (draw/edit polygon, search, candidates /
+no cell match / unknown, query and matching cells, scopes, dataset registry).
+
 ## Later slices (not started)
 
 1. Remaining source adapters: WFS (Turrutebasen, lines), Atom/Download API (Naturvernområder
    polygons, Brannstasjoner points). Likely needs pyogrio/GDAL for FGDB/GML.
 2. Reference evaluation for lines and polygons once acquired.
-3. Minimal OpenLayers map client (draw polygon, show query cells and candidates).
-4. Extend the evaluation (`experiments/eval_reference.py`) to multi-dataset queries and
+3. Extend the evaluation (`experiments/eval_reference.py`) to multi-dataset queries and
    more realistic query placement.
 
 ## Explicitly out of scope for now

@@ -112,6 +112,16 @@ indexed (same extraction object), planar lon/lat, closed sets. Random rectangles
 triangles, rotated, of ~200 m / 2 km / 10 km, uniform inside the scope (seeded). Metrics are
 dataset-level per query; precision/recall are `null` for a zero denominator.
 
+## D14 Map client
+React 19 + TypeScript + Vite with OpenLayers 10 (proposed default; React requested). Cell
+outlines are derived client-side from H3 ids with h3-js 4.5.0, which uses the same H3 C
+core (4.5) as the backend; cell ids and vertices were checked to match h3-py for a sample
+cell. Outlines are drawn as straight segments in Web Mercator, so they are a display
+approximation (the backend relation uses planar lon/lat edges + ε). All GeoJSON passes
+through `ol/format/GeoJSON` with dataProjection EPSG:4326 ([lon, lat]) and
+featureProjection EPSG:3857. The dev server proxies `/api` to the FastAPI app, so no CORS
+configuration is added to the API. Base map: Kartverket `topograatone` tile cache.
+
 ## Assumptions (unverified)
 * Planar lon/lat edges are an acceptable geometry model for Norwegian source data at
   res 7–10 (sources whose edges are meant geodesically could differ by < cm–m).

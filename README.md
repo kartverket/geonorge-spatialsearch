@@ -51,6 +51,15 @@ uv run python experiments/eval_reference.py --dataset 82cd33ef-52dd-4c83-b2d6-e5
 The evaluation compares candidates with direct Shapely intersection on the same acquired
 features and writes `experiments/results/eval_*.json`. Results: [docs/experiment-log.md](docs/experiment-log.md).
 
+## Map client
+
+A React + OpenLayers test client is in [frontend/](frontend/README.md):
+
+```bash
+uv run gss --config config/datasets.yaml --db data/real.sqlite serve --port 8000
+cd frontend && npm install && npm run dev      # http://localhost:5173
+```
+
 ## API
 
 * `POST /search` — body `{"geometry": <GeoJSON Polygon|MultiPolygon, [lon, lat]>, "include_query_cells": false, "include_matching_cells": false}`.
@@ -77,7 +86,7 @@ features and writes `experiments/results/eval_*.json`. Results: [docs/experiment
 | `scripts/` | one-off utilities (fixture generation) |
 | `examples/` | example search polygons |
 | `docs/` | plan, decisions, experiment log, AI tool example |
-| `frontend/` | reserved for the minimal OpenLayers map client (not started) |
+| `frontend/` | React + OpenLayers map client for testing the API |
 | `experiments/` | reference evaluation script and its JSON results |
 
 ## Known limitations
@@ -90,6 +99,6 @@ features and writes `experiments/results/eval_*.json`. Results: [docs/experiment
 * Supported region: lon −10…35, lat 55…82. Antimeridian/polar/global behaviour is not supported;
   out-of-region input is rejected, never silently ignored.
 * H3 resolutions 7–10 only (the tolerance ε is verified only there). One resolution per store.
-* No map client yet.
+* The map client is a local test tool (Vite dev server); it is not deployed anywhere.
 
 See [docs/decicions.md](docs/decicions.md) and [docs/experiment-log.md](docs/experiment-log.md).
