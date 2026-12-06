@@ -3,6 +3,8 @@ name = "geonorge-spatialsearch"
 version = "0.1.0"
 description = "Prototype: polygon-based spatial dataset discovery for Geonorge using H3 dataset-cell occupancy"
 readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
 requires-python = ">=3.13"
 dependencies = [
     "fastapi==0.165.2",

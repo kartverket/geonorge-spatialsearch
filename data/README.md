@@ -23,14 +23,21 @@ its cells were removed when the national file replaced it.
 
 ## Licences and attribution
 
-The store is derived from open data. The cell occupancy is a derivative of:
+This file is **not** covered by the repository's MIT licence. It is a derivative (H3 cell
+occupancy computed from the source geometries; no geometries or attributes retained) of
+the following open datasets, which remain under their own licences:
 
-* Grunnvannsborehull — © Norges geologiske undersøkelse (NGU), NLOD
-* Brannstasjoner — © Direktoratet for samfunnssikkerhet og beredskap (DSB), NLOD 1.0
-* Naturvernområder — © Miljødirektoratet, NLOD 2.0
-* Turrutebasen — © Kartverket, CC BY 4.0
+* Grunnvannsborehull — © Norges geologiske undersøkelse (NGU),
+  [NLOD](https://data.norge.no/nlod/no/1.0) (the catalogue states NLOD 1.0, the NGU API links
+  [NLOD 2.0](https://data.norge.no/nlod/en/2.0/))
+* Brannstasjoner — © Direktoratet for samfunnssikkerhet og beredskap (DSB),
+  [NLOD 1.0](https://data.norge.no/nlod/no/1.0)
+* Naturvernområder — © Miljødirektoratet, [NLOD 2.0](https://data.norge.no/nlod/no/2.0)
+* Turrutebasen — © Kartverket, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/);
+  changes: converted to H3 resolution-8 cell occupancy
 
-See [docs/sources.md](../docs/sources.md) for the verification record and licence links.
+When redistributing this file, keep this attribution. See
+[docs/sources.md](../docs/sources.md) for the verification record.
 
 ## Rebuilding
 

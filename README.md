@@ -140,3 +140,12 @@ cd frontend && npm install && npm run dev      # http://localhost:5173
 * The map client is a local test tool (Vite dev server); it is not deployed anywhere.
 
 See [docs/decicions.md](docs/decicions.md) and [docs/experiment-log.md](docs/experiment-log.md).
+
+## Licence
+
+Code and documentation: [MIT](LICENSE), © 2026 Kartverket.
+
+Data: the sample index [`data/real.sqlite`](data/README.md) and any data fetched by the
+acquisition adapters are derived from open datasets under their own licences (NLOD 1.0/2.0,
+CC BY 4.0) and are not covered by the MIT licence; see [data/README.md](data/README.md) for
+attribution. The map client's base map is © Kartverket.
