@@ -190,3 +190,15 @@ four datasets with `--strict` (all succeeded, wall 147 s, peak RSS 1.56 GB, Turr
 `npm run lint` clean; API + Vite dev server, browser search and cell click with no console
 errors. Port 8000 was occupied on this machine, so the API ran on 8765 with
 `GSS_API=http://127.0.0.1:8765` as documented in `frontend/README.md`.
+
+## 2026-12-06 — Docker Compose verification
+
+`docker build --target test .`: 103 passed. `docker compose up --build`: api healthy, web up on
+:8080; through nginx: `/api/health` ok, `/api/docs` → `/api/openapi.json` (servers `/api`),
+`POST /api/search` with `examples/query_trondheim.geojson` gives the same candidates as the
+local run (Grunnvannsborehull 39, Turrutebasen 24, Brannstasjoner 1, Naturvernområder 1),
+`/api/cells?…&resolution=6` ok, invalid query → 422. In the API container: uid 10001, writes to
+`/app` and `/app/data` fail (read-only filesystem), `sha256sum -c` OK. Browser at :8080: search,
+cell click and res-6 overview work, no console errors. Issues found and fixed during setup:
+uv cache in the image layer (878 → 507 MB), `COPY --chmod=0444` making the new data
+directory non-traversable, and the `/api` prefix (see D21).

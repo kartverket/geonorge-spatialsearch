@@ -1,0 +1,28 @@
+# Prototype stack: read-only API with the bundled sample index + web client behind nginx.
+#   docker compose up --build        -> http://localhost:8080  (API under /api, docs at /api/docs)
+name: geonorge-spatialsearch
+
+services:
+  api:
+    build:
+      context: .
+      target: runtime
+    image: geonorge-spatialsearch-api:0.1.0
+    read_only: true          # the sample index is part of the image and never modified
+    user: "150:150"
+    restart: unless-stopped
+
+  web:
+    build:
+      context: ./frontend
+    image: geonorge-spatialsearch-web:0.1.0
+    read_only: true
+    user: "150:150"
+    ports:
+      - "${WEB_PORT:-8080}:8080"
+    depends_on:
+      api:
+        condition: service_healthy
+    restart: unless-stopped
+    tmpfs:
+      - /tmp:size=256m,uid=150,gid=150,mode=1777

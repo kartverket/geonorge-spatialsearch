@@ -166,3 +166,22 @@ def test_range_lookup_uses_primary_key_range(store, config):
         con.execute("CREATE TEMP TABLE r (parent TEXT PRIMARY KEY, lo TEXT NOT NULL, hi TEXT NOT NULL) WITHOUT ROWID")
         plan = [r[3] for r in con.execute("EXPLAIN QUERY PLAN " + RANGE_SQL)]
     assert any(step.startswith("SEARCH o USING PRIMARY KEY (cell_id>? AND cell_id<?)") for step in plan), plan
+
+
+def test_read_only_store_serves_but_cannot_change(store, config, tmp_path):
+    import hashlib
+
+    from geonorge_spatialsearch.search import search
+
+    refresh(store, config, extraction([PT_A]))
+    digest = hashlib.sha256(open(store.path, "rb").read()).hexdigest()
+    ro = Store(store.path, read_only=True)
+    q = {"type": "Polygon", "coordinates": [[[10.39, 63.42], [10.41, 63.42], [10.41, 63.44], [10.39, 63.42]]]}
+    assert UUID_POINTS in [c["uuid"] for c in search(ro, q, config.region, config.limits)["candidates"]]
+    with pytest.raises(sqlite3.OperationalError, match="readonly"):
+        ro.sync_registry(config.datasets)
+    with pytest.raises(sqlite3.OperationalError, match="readonly"):
+        ro.publish_snapshot(SnapshotInput(UUID_POINTS, frozenset(), ro.policy, {"type": "full"}, {}, {}))
+    assert hashlib.sha256(open(store.path, "rb").read()).hexdigest() == digest
+    with pytest.raises(FileNotFoundError):
+        Store(tmp_path / "missing.sqlite", read_only=True)

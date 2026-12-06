@@ -11,7 +11,26 @@ uses only the precomputed dataset–cell occupancy. The governing specification 
 polygons) bounded to a Trondheim pilot bbox; Brannstasjoner (DSB, points) and Turrutebasen
 (Kartverket, lines) from complete national files via the Geonorge Download API. See [docs/plan.md](docs/plan.md) and [docs/sources.md](docs/sources.md).
 
-## Setup
+## Run with Docker (recommended)
+
+Requires Docker with Compose v2. Builds pinned images (base images by digest, Python/npm
+lockfiles), runs the frontend unit tests during the build, and bakes the sample index
+[`data/real.sqlite`](data/README.md) into the API image (served read-only; no volumes, no
+network access needed except for the browser's base map tiles from Kartverket).
+
+```bash
+docker compose up --build            # http://localhost:8080   (WEB_PORT=9000 to change the port)
+docker build --target test .         # optional: run the offline Python test suite in the image environment
+```
+
+* Map client: `http://localhost:8080/`
+* API (proxied by nginx): `http://localhost:8080/api/...`, interactive docs at `/api/docs`
+
+The API container runs as a non-root user on a read-only filesystem; the build checks
+`data/real.sqlite` against `data/SHA256SUMS`. Re-indexing (`gss index`) is a development
+task done outside the containers; see [data/README.md](data/README.md).
+
+## Setup (local development)
 
 Requires [uv](https://docs.astral.sh/uv/) and Python 3.13. Dependencies are pinned in
 `pyproject.toml` / `uv.lock`.
@@ -94,6 +113,8 @@ cd frontend && npm install && npm run dev      # http://localhost:5173
 | `indexer.py` | extraction → cells → snapshot; failure recording |
 | `store.py` | SQLite registry, snapshots, cell-first occupancy, atomic publish |
 | `search.py`, `api.py`, `cli.py` | search logic, HTTP layer, command line |
+| `data/` | `real.sqlite`: the versioned sample index (provenance, licences and checksum in `data/README.md`) |
+| `Dockerfile`, `compose.yaml`, `frontend/Dockerfile`, `frontend/nginx.conf` | container setup |
 | `config/` | `synthetic_datasets.yaml` (demo), `datasets.yaml` (curated real datasets, unverified) |
 | `tests/`, `tests/fixtures/synthetic/` | test suite; deterministic synthetic GeoJSON (also used by the demo config) |
 | `scripts/` | one-off utilities (fixture generation) |

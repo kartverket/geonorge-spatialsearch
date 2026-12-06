@@ -180,7 +180,12 @@ def create_app(store: Store, region: Region, limits: SearchLimits) -> FastAPI:
     return app
 
 
-def app_from_config(config: Config, db_path: str) -> FastAPI:
-    store = Store(db_path, config.policy)
-    store.sync_registry(config.datasets)
+def app_from_config(config: Config, db_path: str, *, read_only: bool = False) -> FastAPI:
+    """Build the app. Read-only serving uses the registry stored in the database as is
+    (config supplies only region and limits); otherwise the registry is synced from config."""
+    if read_only:
+        store = Store(db_path, read_only=True)
+    else:
+        store = Store(db_path, config.policy)
+        store.sync_registry(config.datasets)
     return create_app(store, config.region, config.limits)

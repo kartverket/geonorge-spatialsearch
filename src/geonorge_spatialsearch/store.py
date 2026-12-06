@@ -101,16 +101,24 @@ class SnapshotInput:
 
 
 class Store:
-    def __init__(self, path: str | Path, policy: CellPolicy | None = None) -> None:
+    def __init__(self, path: str | Path, policy: CellPolicy | None = None, *, read_only: bool = False) -> None:
         """Open (and initialise) a store.
 
         A new store needs ``policy``. An existing store is bound to the policy it
         was created with; passing a different one raises ``IndexMismatchError``.
+        ``read_only`` opens an existing store with SQLite ``mode=ro`` (no schema
+        creation, registry sync or publishing possible); used for the shipped sample.
         """
         self.path = str(path)
+        self.read_only = read_only
+        if read_only and not Path(self.path).is_file():
+            raise FileNotFoundError(f"read-only store {self.path} does not exist")
         with self._connect() as con:
-            con.executescript(SCHEMA)
+            if not read_only:
+                con.executescript(SCHEMA)
             meta = dict(con.execute("SELECT key, value FROM index_meta"))
+            if not meta and read_only:
+                raise IndexMismatchError(f"{self.path} has no index metadata")
             if not meta:
                 if policy is None:
                     raise IndexMismatchError("new store requires a cell policy")
@@ -132,7 +140,12 @@ class Store:
 
     @contextmanager
     def _connect(self) -> Iterator[sqlite3.Connection]:
-        con = sqlite3.connect(self.path, isolation_level=None)
+        if self.read_only:
+            uri = f"{Path(self.path).resolve().as_uri()}?mode=ro"
+            con = sqlite3.connect(uri, uri=True, isolation_level=None)
+            con.execute("PRAGMA temp_store = MEMORY")  # lookup temp tables; no writable dir needed
+        else:
+            con = sqlite3.connect(self.path, isolation_level=None)
         con.row_factory = sqlite3.Row
         con.execute("PRAGMA foreign_keys = ON")
         try:

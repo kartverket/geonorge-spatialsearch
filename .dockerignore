@@ -1,0 +1,12 @@
+.git
+.venv
+**/__pycache__
+**/.pytest_cache
+frontend
+experiments
+docs
+scripts
+examples
+data/*
+!data/real.sqlite
+!data/SHA256SUMS

@@ -9,5 +9,8 @@ wheels/
 # Virtual environments
 .venv
 
-# Local index stores and downloads
-data/
+# Local index stores; only the curated sample store is versioned (see data/README.md)
+data/*
+!data/real.sqlite
+!data/README.md
+!data/SHA256SUMS

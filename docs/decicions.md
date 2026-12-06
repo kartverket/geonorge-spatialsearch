@@ -227,6 +227,25 @@ No derived table or extra pipeline step is needed; search never uses it.
   view would need a full table scan because "there is no spatial index"; the user pointed
   out that H3 is the spatial index, and the id-range property was then verified.
 
+## D21 Sample index in the repository and Docker setup
+* `data/real.sqlite` (5.1 MB, the index built 2026-12-06) is versioned as the prototype's
+  sample dataset, with provenance/attribution in `data/README.md` and a checksum in
+  `data/SHA256SUMS`. It contains only cell ids and metadata, no source geometries.
+* Docker Compose: `api` (Python 3.13.9-slim, uv 0.10.3, `uv sync --locked`) and `web`
+  (Node 24.10.0 build → nginx 1.29.3). Base images pinned by tag + digest. The sample
+  index is copied into the API image (no volume, per user requirement), checked against
+  the checksum at build time, mode 0444, served with `--read-only` (SQLite `mode=ro`,
+  temp tables in memory) by a non-root user on a read-only container filesystem.
+* Read-only serving uses the registry stored in the database; the config file only
+  supplies region and limits. Before this, `serve` synced the registry from config at
+  startup, i.e. it wrote to the database.
+* nginx strips `/api` (like the Vite dev proxy); the API runs with `--root-path /api` so
+  `/api/docs` references `/api/openapi.json`. Verified: with uvicorn 0.55 / Starlette 1.10,
+  `root_path` does not strip the prefix itself (paths under `/api` returned 404).
+* Image sizes: API 507 MB (pyogrio's bundled GDAL ~100 MB is only needed for acquisition;
+  splitting it into an optional extra was not done), web 81 MB.
+* Not containerised: index production (live acquisition), evaluations.
+
 ## Assumptions (unverified)
 * Planar lon/lat edges are an acceptable geometry model for Norwegian source data at
   res 7–10 (sources whose edges are meant geodesically could differ by < cm–m).

@@ -56,7 +56,8 @@ def cmd_serve(args) -> int:
 
     from .api import app_from_config
 
-    uvicorn.run(app_from_config(load_config(args.config), args.db), host=args.host, port=args.port)
+    app = app_from_config(load_config(args.config), args.db, read_only=args.read_only)
+    uvicorn.run(app, host=args.host, port=args.port, root_path=args.root_path)
     return 0
 
 
@@ -84,11 +85,14 @@ def main(argv: list[str] | None = None) -> int:
     s = sub.add_parser("serve", help="run the HTTP API")
     s.add_argument("--host", default="127.0.0.1")
     s.add_argument("--port", type=int, default=8000)
+    s.add_argument("--read-only", action="store_true", help="serve an existing index without modifying it")
+    s.add_argument("--root-path", default="", help="URL prefix when served behind a proxy (e.g. /api)")
     s.set_defaults(fn=cmd_serve)
     s = sub.add_parser("openapi", help="print the OpenAPI document")
     s.set_defaults(fn=cmd_openapi)
     args = p.parse_args(argv)
-    os.makedirs(os.path.dirname(os.path.abspath(args.db)), exist_ok=True)
+    if not getattr(args, "read_only", False):
+        os.makedirs(os.path.dirname(os.path.abspath(args.db)), exist_ok=True)
     return args.fn(args)
 
 
