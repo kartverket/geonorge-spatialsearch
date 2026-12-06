@@ -1,0 +1,85 @@
+{
+  "run_at": "2026-12-06T00:39:37+00:00",
+  "dataset": {
+    "uuid": "82cd33ef-52dd-4c83-b2d6-e55a0941b33b",
+    "title": "Grunnvannsborehull",
+    "scope": {
+      "type": "bbox",
+      "bbox": [
+        10.2,
+        63.35,
+        10.6,
+        63.48
+      ],
+      "description": "Trondheim pilot bbox (bounded extraction, not national coverage)"
+    }
+  },
+  "source": {
+    "mechanism": "ogc_api_features",
+    "source": "https://geo.ngu.no/api/features/grunnvannborehull",
+    "retrieved_at": "2026-12-06T00:39:36+00:00"
+  },
+  "feature_count": 1467,
+  "index": {
+    "index_scheme": "h3",
+    "resolution": 8,
+    "method_version": "h3-v4-planar-lonlat-dwithin-v1",
+    "epsilon_deg": 1e-05,
+    "h3_version": "4.5.1",
+    "coordinate_convention": "WGS84 lon/lat (x=longitude, y=latitude), planar edges",
+    "cell_count": 205,
+    "sqlite_bytes_single_dataset": 53248
+  },
+  "timing_s": {
+    "acquisition_live": 2.51,
+    "index_build_and_publish": 0.037
+  },
+  "reference": "Shapely 2 STRtree intersects, planar lon/lat, closed sets",
+  "metric_notes": "precision/recall are null when the denominator is 0; latency is in-process search() after the store is warm",
+  "seed": 20261206,
+  "results": {
+    "site_200m": {
+      "queries": 200,
+      "tp": 10,
+      "fp": 75,
+      "fn": 0,
+      "tn": 115,
+      "precision": 0.1176,
+      "recall": 1.0,
+      "median_query_cells": 2.0,
+      "search_latency_ms_median_warm": 1.06,
+      "search_latency_ms_p95_warm": 1.31
+    },
+    "local_2km": {
+      "queries": 200,
+      "tp": 125,
+      "fp": 48,
+      "fn": 0,
+      "tn": 27,
+      "precision": 0.7225,
+      "recall": 1.0,
+      "median_query_cells": 11.0,
+      "search_latency_ms_median_warm": 1.44,
+      "search_latency_ms_p95_warm": 1.67
+    },
+    "larger_10km": {
+      "queries": 200,
+      "tp": 195,
+      "fp": 5,
+      "fn": 0,
+      "tn": 0,
+      "precision": 0.975,
+      "recall": 1.0,
+      "median_query_cells": 116.0,
+      "search_latency_ms_median_warm": 3.98,
+      "search_latency_ms_p95_warm": 5.61
+    }
+  },
+  "false_negatives": [],
+  "env": {
+    "python": "3.13.9",
+    "h3": "4.5.1",
+    "shapely": "2.2.0",
+    "machine": "x86_64"
+  }
+}

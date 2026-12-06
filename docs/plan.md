@@ -16,14 +16,20 @@ vertical slice and lists what is deliberately deferred.
 | 7 | `cli.py` | `gss index`, `gss search`, `gss serve`. |
 | 8 | `tests/` | Correctness-critical tests listed in AGENTS.md using deterministic synthetic fixtures. |
 
+## Slice 2 — first real source (done)
+
+Verified the four curated datasets against the catalogue ([sources.md](sources.md)), implemented
+bounded OGC API Features acquisition (Grunnvannsborehull, Trondheim pilot bbox), and ran the
+first reference evaluation ([experiment-log.md](experiment-log.md)).
+
 ## Later slices (not started)
 
-1. Verify the curated datasets (`config/datasets.yaml`): UUIDs, licences, endpoints, layers, CRS.
-   Until verified they are marked `eligibility: unverified` and the indexer refuses them.
-2. Source adapters per dataset: Geonorge Download API, WFS, OGC API Features (live), Atom.
+1. Remaining source adapters: WFS (Turrutebasen, lines), Atom/Download API (Naturvernområder
+   polygons, Brannstasjoner points). Likely needs pyogrio/GDAL for FGDB/GML.
+2. Reference evaluation for lines and polygons once acquired.
 3. Minimal OpenLayers map client (draw polygon, show query cells and candidates).
-4. Evaluation against direct Shapely intersection on the same acquired features; index size,
-   production time, query latency; optionally a second resolution.
+4. Extend the evaluation (`experiments/eval_reference.py`) to multi-dataset queries and
+   more realistic query placement.
 
 ## Explicitly out of scope for now
 

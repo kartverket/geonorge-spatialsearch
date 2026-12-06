@@ -78,8 +78,8 @@ snapshot metadata is kept for audit; their cells are deleted.
 
 ## D9 Eligibility
 Only `open` or `synthetic` datasets are indexed; anything else is recorded as `refused`.
-The curated real datasets are marked `unverified` until licence, UUID, endpoint, layer
-and CRS are checked against Geonorge (not done in slice 1).
+The four curated datasets were verified as open (licence, access, UUID, owner) against the
+Geonorge catalogue API on 2026-12-06 and set to `open` (record: [sources.md](sources.md)).
 
 ## D10 Search semantics
 Query cells use the same policy as D3 and the store's resolution. Per dataset:
@@ -89,14 +89,34 @@ and query partly/fully outside the scope). Scope: `full`, `bbox`, or `unknown`. 
 matching cells desc, UUID asc (extent ordering, not relevance). Limits: vertices and
 query cells (pre-check by geodesic area / average cell area, then exact count).
 
-## D11 Acquisition in slice 1
-Local GeoJSON only. OGC API Features `next`-link paging implemented with an injected
-fetcher and tested offline: loops, fetch errors, page limits, `numberMatched` mismatch
-and duplicate IDs across pages are all errors (never partial success). No live calls.
+## D11 Acquisition
+Local GeoJSON and OGC API Features. OGC API Features: explicit collection allowlist,
+`rel=next` paging, `numberMatched` must equal retrieved count per collection, loops,
+fetch errors, page limits and duplicate IDs across pages are errors (never partial
+success); missing `numberMatched` gives a warning. HTTP: stdlib `urllib`, 60 s timeout,
+`Content-Crs` other than CRS84 and non-JSON content types are rejected. No retries.
+WFS, Download API and Atom are not implemented; those datasets fail with an explicit
+error and are reported as `unknown`.
+
+## D12 Bounded pilot scope
+Extraction is bounded to one pilot bbox (Trondheim, lon 10.2–10.6, lat 63.35–63.48)
+shared by all datasets. The request bbox is padded by 0.001° to tolerate server-side bbox
+transformation (measured unnecessary for NGU, 0 edge misses); the declared scope stays the
+exact bbox. Features retrieved by the padding are indexed too (harmless: outside the scope
+the search reports `unknown`/scope warnings anyway). Rejected: national extraction (bulk
+harvesting; NGU also has out-of-region points that would abort the build).
+
+## D13 Evaluation method
+Reference = Shapely STRtree `intersects` on the same normalised features that were
+indexed (same extraction object), planar lon/lat, closed sets. Random rectangles and
+triangles, rotated, of ~200 m / 2 km / 10 km, uniform inside the scope (seeded). Metrics are
+dataset-level per query; precision/recall are `null` for a zero denominator.
 
 ## Assumptions (unverified)
 * Planar lon/lat edges are an acceptable geometry model for Norwegian source data at
   res 7–10 (sources whose edges are meant geodesically could differ by < cm–m).
 * The supported region bbox (lon −10…35, lat 55…82) covers mainland Norway, Svalbard and
   Jan Mayen; no antimeridian or polar handling is needed.
+* Uniformly placed random queries are not representative of real user queries (which
+  concentrate where people and data are); precision figures depend on that distribution.
 * Default limits (10 000 vertices, 100 000 query cells ≈ 74 000 km² at res 8) are placeholders.

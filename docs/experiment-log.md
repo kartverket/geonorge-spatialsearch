@@ -30,3 +30,32 @@ SQLite file 36 KB. Build time < 15 ms per dataset.
 Latency is dominated by computing the query cover (Shapely per-cell polygons), not the
 SQLite lookup. Not representative of real data volumes; no precision/recall evaluation
 yet (requires real acquired features).
+
+## 2026-12-06 — slice 2: first real source (Grunnvannsborehull, NGU OGC API Features)
+
+**Acquisition** (pilot bbox [10.2, 63.35, 10.6, 63.48] + 0.001° pad, 8 collections,
+page size 1000): 1 467 Point features, per-collection `numberMatched` equal to retrieved
+(energibronn 1 284 over 2 pages), 0 null geometries, 0 repairs. Live fetch ≈ 2.5 s.
+Server bbox edge check (exact bbox vs 0.05°-padded bbox, all 8 collections): 1 459 inside,
+0 missing, 0 returned outside.
+
+**Index**: res 8 → 205 cells (SQLite 53 KB incl. registry of 4); res 9 → 486 cells (61 KB).
+Build + publish ≈ 0.035 s.
+
+**Reference evaluation** (`experiments/eval_reference.py`, seed 20261206, 200 queries per
+size class, results in `experiments/results/`; each run re-acquired live, both returned
+1 467 features):
+
+| res | query size | TP | FP | FN | TN | precision | recall | median query cells | warm median / p95 latency |
+|---|---|---|---|---|---|---|---|---|---|
+| 8 | ~200 m | 10 | 75 | 0 | 115 | 0.118 | 1.0 | 2 | 1.06 / 1.31 ms |
+| 8 | ~2 km | 125 | 48 | 0 | 27 | 0.723 | 1.0 | 11 | 1.44 / 1.67 ms |
+| 8 | ~10 km | 195 | 5 | 0 | 0 | 0.975 | 1.0 | 116 | 3.98 / 5.61 ms |
+| 9 | ~200 m | 10 | 26 | 0 | 164 | 0.278 | 1.0 | 3 | 1.11 / 1.67 ms |
+| 9 | ~2 km | 125 | 30 | 0 | 45 | 0.806 | 1.0 | 48.5 | 2.14 / 3.00 ms |
+| 9 | ~10 km | 195 | 3 | 0 | 2 | 0.985 | 1.0 | 674 | 13.11 / 25.03 ms |
+
+Observations: no false negatives (consistent with the conservative cover). False
+positives dominate for queries smaller than a cell (res 8 average edge ≈ 0.53 km); res 9
+more than doubles site-level precision at 2.4× the cells and ~3× the large-query latency.
+Single dataset of points only; lines/polygons not yet evaluated on real data.

@@ -99,7 +99,11 @@ def refresh_dataset(
                 cells=result.cells,
                 policy=store.policy,
                 scope=extraction.scope,
-                provenance=extraction.provenance,
+                provenance={
+                    **extraction.provenance,
+                    "dataset_metadata_url": dataset.metadata_url,
+                    "license": dataset.license,
+                },
                 stats=result.stats,
                 source_retrieved_at=extraction.provenance.get("retrieved_at"),
                 source_updated_at=extraction.provenance.get("source_updated_at"),

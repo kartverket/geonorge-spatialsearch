@@ -6,8 +6,10 @@ in **H3 cells shared with the polygon**. Source data is indexed offline; search
 uses only the precomputed dataset–cell occupancy. The governing specification is
 [AGENTS.md](AGENTS.md).
 
-**Status:** slice 1 only. Runs on **synthetic fixtures**; the curated real datasets in
-`config/datasets.yaml` are not yet verified or acquired (see [docs/plan.md](docs/plan.md)).
+**Status:** slice 2. Synthetic fixtures plus one real source: Grunnvannsborehull (NGU, OGC API
+Features), bounded to a Trondheim pilot bbox. The other three curated datasets are verified
+as open but their acquisition (WFS, Download API, Atom) is not implemented yet; searches report
+them as `unknown`. See [docs/plan.md](docs/plan.md) and [docs/sources.md](docs/sources.md).
 
 ## Setup
 
@@ -37,6 +39,18 @@ curl -s -X POST localhost:8000/search -H 'content-type: application/json' \
   -d '{"geometry":{"type":"Polygon","coordinates":[[[10.38,63.41],[10.46,63.41],[10.46,63.45],[10.38,63.45],[10.38,63.41]]]}}'
 ```
 
+## Real data (bounded pilot)
+
+```bash
+uv run gss --config config/datasets.yaml --db data/real.sqlite index    # live fetch, ~1.5k points
+uv run gss --config config/datasets.yaml --db data/real.sqlite search examples/query_trondheim.geojson
+uv run pytest -m live                                                  # opt-in live service test
+uv run python experiments/eval_reference.py --dataset 82cd33ef-52dd-4c83-b2d6-e55a0941b33b [--resolution 9]
+```
+
+The evaluation compares candidates with direct Shapely intersection on the same acquired
+features and writes `experiments/results/eval_*.json`. Results: [docs/experiment-log.md](docs/experiment-log.md).
+
 ## API
 
 * `POST /search` — body `{"geometry": <GeoJSON Polygon|MultiPolygon, [lon, lat]>, "include_query_cells": false, "include_matching_cells": false}`.
@@ -64,12 +78,13 @@ curl -s -X POST localhost:8000/search -H 'content-type: application/json' \
 | `examples/` | example search polygons |
 | `docs/` | plan, decisions, experiment log, AI tool example |
 | `frontend/` | reserved for the minimal OpenLayers map client (not started) |
-| `experiments/` | reserved for evaluation scripts against reference intersections (not started) |
+| `experiments/` | reference evaluation script and its JSON results |
 
 ## Known limitations
 
-* Only synthetic data has been indexed. Only the `local_file` acquisition type is wired up;
-  OGC API Features paging logic exists but is tested offline only. WFS, Download API and Atom are not implemented.
+* One real dataset (points only), Trondheim pilot bbox only. WFS, Download API and Atom are not implemented.
+* At resolution 8, candidates for site-sized queries (~200 m) are mostly false positives
+  (measured precision 0.12; recall 1.0). See the experiment log.
 * Cell sharing ≠ feature intersection: candidates can be false positives (covered by a test fixture).
   Matching cell counts are not feature counts or areas.
 * Supported region: lon −10…35, lat 55…82. Antimeridian/polar/global behaviour is not supported;

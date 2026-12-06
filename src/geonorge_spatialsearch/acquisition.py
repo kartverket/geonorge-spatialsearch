@@ -7,8 +7,9 @@ from __future__ import annotations
 import json
 from collections.abc import Callable
 from dataclasses import dataclass, field
+import urllib.request
 from pathlib import Path
-from urllib.parse import urljoin
+from urllib.parse import urlencode, urljoin
 
 from .geometry import AxisOrder
 from .store import utcnow
@@ -100,6 +101,7 @@ def fetch_ogc_api_features(
     url: str | None = items_url
     feats: list[tuple[str, dict | None]] = []
     advertised: int | None = None
+    first_timestamp: str | None = None
     pages = 0
     while url is not None:
         if url in seen:
@@ -114,8 +116,10 @@ def fetch_ogc_api_features(
         pages += 1
         if page.get("type") != "FeatureCollection":
             raise AcquisitionError(f"unexpected response type at {url}")
-        if advertised is None and isinstance(page.get("numberMatched"), int):
-            advertised = page["numberMatched"]
+        if pages == 1:
+            first_timestamp = page.get("timeStamp")
+            if isinstance(page.get("numberMatched"), int):
+                advertised = page["numberMatched"]
         for f in page.get("features") or []:
             feats.append((_feature_id(f, len(feats)), f.get("geometry")))
         nxt = [l for l in page.get("links") or [] if l.get("rel") == "next" and l.get("href")]
@@ -126,6 +130,7 @@ def fetch_ogc_api_features(
     if len(set(ids)) != len(ids):
         # Overlapping pages with a matching total imply other features were skipped.
         raise AcquisitionError("duplicate feature ids across pages; paging is not stable")
+    warnings = [] if advertised is not None else [f"{items_url}: no numberMatched; completeness relies on next links only"]
     return Extraction(
         features=feats,
         crs=crs,
@@ -136,11 +141,95 @@ def fetch_ogc_api_features(
             "source": items_url,
             "pages": pages,
             "retrieved_at": utcnow(),
+            "response_timestamp": first_timestamp,
             "crs": crs,
             "axis_order": "xy",
         },
         complete=True,
         advertised_count=advertised,
+        warnings=warnings,
+    )
+
+
+CRS84_URIS = {
+    "http://www.opengis.net/def/crs/OGC/1.3/CRS84",
+    "https://www.opengis.net/def/crs/OGC/1.3/CRS84",
+}
+USER_AGENT = "geonorge-spatialsearch-prototype/0.1 (academic proof of concept)"
+
+
+def http_get_json(url: str, timeout: float = 60.0) -> dict:
+    """GET a JSON/GeoJSON document. A ``Content-Crs`` header other than CRS84 is
+    an error, because callers assume the OGC API Features default (lon/lat)."""
+    req = urllib.request.Request(
+        url, headers={"Accept": "application/geo+json, application/json;q=0.9", "User-Agent": USER_AGENT}
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            content_crs = (resp.headers.get("Content-Crs") or "").strip().strip("<>")
+            if content_crs and content_crs not in CRS84_URIS:
+                raise AcquisitionError(f"unexpected Content-Crs {content_crs!r} at {url}")
+            ctype = resp.headers.get("Content-Type") or ""
+            if "json" not in ctype:
+                raise AcquisitionError(f"unexpected Content-Type {ctype!r} at {url}")
+            return json.loads(resp.read())
+    except AcquisitionError:
+        raise
+    except (OSError, ValueError) as exc:  # URLError/HTTPError/timeouts are OSError
+        raise AcquisitionError(f"GET {url} failed: {exc}") from exc
+
+
+def acquire_ogc_api_features(acquisition: dict, scope: dict, fetch_json: FetchJson = http_get_json) -> Extraction:
+    """Fetch an explicit allowlist of collections, bounded by the scope bbox.
+
+    The request bbox is the scope bbox expanded by ``bbox_pad_deg`` to tolerate
+    server-side bbox transformation; the declared scope stays the exact bbox.
+    Feature ids are prefixed with the collection id (ids are per collection).
+    """
+    root = acquisition["url"].rstrip("/")
+    collections = acquisition.get("collections")
+    if not collections:
+        raise AcquisitionError("ogc_api_features requires an explicit 'collections' allowlist")
+    params: dict[str, str | int] = {"limit": int(acquisition.get("page_size", 1000)), "f": "json"}
+    if scope.get("type") == "bbox":
+        pad = float(acquisition.get("bbox_pad_deg", 0.001))
+        x0, y0, x1, y1 = scope["bbox"]
+        params["bbox"] = ",".join(f"{v:.6f}" for v in (x0 - pad, y0 - pad, x1 + pad, y1 + pad))
+    elif scope.get("type") != "full":
+        raise AcquisitionError(f"scope type {scope.get('type')!r} cannot be used for extraction")
+    features: list[tuple[str, dict | None]] = []
+    per_collection = {}
+    warnings: list[str] = []
+    for cid in collections:
+        url = f"{root}/collections/{cid}/items?{urlencode(params)}"
+        ex = fetch_ogc_api_features(url, fetch_json, scope=scope, max_pages=int(acquisition.get("max_pages", 1000)))
+        features.extend((f"{cid}/{fid}", g) for fid, g in ex.features)
+        warnings.extend(ex.warnings)
+        per_collection[cid] = {
+            "items_url": url,
+            "pages": ex.provenance["pages"],
+            "number_matched": ex.advertised_count,
+            "retrieved": len(ex.features),
+            "response_timestamp": ex.provenance["response_timestamp"],
+        }
+    counts = [c["number_matched"] for c in per_collection.values()]
+    return Extraction(
+        features=features,
+        crs="OGC:CRS84",
+        axis_order="xy",
+        scope=scope,
+        provenance={
+            "mechanism": "ogc_api_features",
+            "source": root,
+            "collections": per_collection,
+            "request_params": params,
+            "retrieved_at": utcnow(),
+            "crs": "OGC:CRS84",
+            "axis_order": "xy",
+        },
+        complete=True,
+        advertised_count=None if None in counts else sum(counts),
+        warnings=warnings,
     )
 
 
@@ -155,4 +244,6 @@ def acquire(acquisition: dict, scope: dict, base_dir: Path) -> Extraction:
             scope=scope,
             layer=acquisition.get("layer"),
         )
+    if kind == "ogc_api_features":
+        return acquire_ogc_api_features(acquisition, scope)
     raise AcquisitionError(f"acquisition type {kind!r} is not implemented in this prototype slice")

@@ -1,50 +1,71 @@
-# Curated real datasets. NOT YET VERIFIED against Geonorge metadata/services:
-# UUIDs, endpoints, layers, CRS and licences must be checked before acquisition.
-# `eligibility: unverified` makes the indexer refuse them (only open/synthetic are indexed).
+# Curated real datasets. Metadata verified against the Geonorge catalogue API
+# (https://kartkatalog.geonorge.no/api/getdata/<uuid>) on 2026-12-06; see
+# docs/sources.md for the full verification record and discrepancies.
+#
+# Only `eligibility: open` (or synthetic) is indexed. Scope is a bounded pilot
+# region; outside it the index knows nothing (search reports `unknown`).
 settings:
   index:
     resolution: 8
+  region: [-10.0, 55.0, 35.0, 82.0]
+
+pilot_scope: &pilot
+  type: bbox
+  bbox: [10.2, 63.35, 10.6, 63.48]  # lon/lat, Trondheim pilot area
+  description: Trondheim pilot bbox (bounded extraction, not national coverage)
 
 datasets:
+  - name: Grunnvannsborehull
+    uuid: 82cd33ef-52dd-4c83-b2d6-e55a0941b33b
+    owner: Norges geologiske undersøkelse
+    eligibility: open
+    license: NLOD  # catalogue: NLOD 1.0; API landing page links NLOD 2.0 (see docs/sources.md)
+    geometry_types: [Point]
+    scope: *pilot
+    acquisition:
+      type: ogc_api_features  # listed in metadata as OGC:API-Features
+      url: https://geo.ngu.no/api/features/grunnvannborehull
+      collections:  # explicit allowlist: all 8 point collections of the dataset
+        - bronnpark
+        - energibronn
+        - grunnvannbronn
+        - grunnvannoppkomme
+        - lgnbronn
+        - lgngrunnvannoppkomme
+        - lgnomraderefpkt
+        - sonderboring
+      page_size: 1000
+      bbox_pad_deg: 0.001
+
   - name: Brannstasjoner
     uuid: 0ccce81d-a72e-46ca-8bd9-57b362376485
-    owner: DSB
+    owner: Direktoratet for samfunnssikkerhet og beredskap
+    eligibility: open
+    license: NLOD 1.0
     geometry_types: [Point]
-    eligibility: unverified
-    license: null  # unknown until verified
-    scope: {type: unknown}
+    scope: *pilot
     acquisition:
-      type: geonorge_download
+      type: geonorge_download  # not implemented yet
+      url: https://nedlasting.geonorge.no/api/capabilities/
 
   - name: Turrutebasen
     uuid: d1422d17-6d95-4ef1-96ab-8af31744dd63
     owner: Kartverket
+    eligibility: open
+    license: CC BY 4.0
     geometry_types: [LineString, MultiLineString, Point]
-    eligibility: unverified
-    license: null  # unknown until verified
-    scope: {type: unknown}
+    scope: *pilot
     acquisition:
-      type: wfs
+      type: wfs  # not implemented yet; WFS exists but is not listed in dataset metadata
       url: https://wfs.geonorge.no/skwms1/wfs.turogfriluftsruter
 
   - name: Naturvernområder
     uuid: 5857ec0a-8d2c-4cd8-baa2-0dc54ae213b4
     owner: Miljødirektoratet
+    eligibility: open
+    license: NLOD 2.0
     geometry_types: [Polygon, MultiPolygon]
-    eligibility: unverified
-    license: null  # unknown until verified
-    scope: {type: unknown}
+    scope: *pilot
     acquisition:
-      type: atom
-      url: https://pgisnedlasting.blob.core.windows.net/data/atom/atom_tjenestefeed.xml
-
-  - name: Grunnvannsborehull
-    uuid: 82cd33ef-52dd-4c83-b2d6-e55a0941b33b
-    owner: NGU
-    geometry_types: [Point]
-    eligibility: unverified
-    license: null  # unknown until verified
-    scope: {type: unknown}
-    acquisition:
-      type: ogc_api_features
-      url: https://geo.ngu.no/api/features/grunnvannborehull
+      type: atom  # not implemented yet; dataset-level feed from metadata
+      url: https://pgisnedlasting.blob.core.windows.net/data/atom/datasett/vern.xml
