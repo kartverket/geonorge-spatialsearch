@@ -59,3 +59,30 @@ Observations: no false negatives (consistent with the conservative cover). False
 positives dominate for queries smaller than a cell (res 8 average edge ≈ 0.53 km); res 9
 more than doubles site-level precision at 2.4× the cells and ~3× the large-query latency.
 Single dataset of points only; lines/polygons not yet evaluated on real data.
+
+## 2026-12-06 — slice 3: lines (Turrutebasen, WFS 2.0 / GML via GDAL)
+
+**Acquisition** (pilot bbox + 0.001° pad, 5 feature types, one unpaged request each,
+hits checked before and after): final serving snapshot 675 features (Fotrute 478,
+Skiløype 132, Sykkelrute 46, RuteInfoPunkt 19, AnnenRute 0) → 192 cells at res 8.
+Live acquisition ≈ 16 s; build + publish ≈ 0.35 s. Source counts changed during the
+session (see sources.md, "Instability observed"); an earlier snapshot had 366 features.
+
+**Server bbox edge check**: 674 features intersecting the pilot bbox (from a 0.05°-padded
+request), 0 missing from the exact request, 0 returned without intersecting.
+
+**Reference evaluation** (same script, seed and query generator as slice 2; 675 features,
+LineString 656 + Point 19; both runs acquired the same 675):
+
+| res | query size | TP | FP | FN | TN | precision | recall | median query cells | warm median latency |
+|---|---|---|---|---|---|---|---|---|---|
+| 8 | ~200 m | 19 | 52 | 0 | 129 | 0.268 | 1.0 | 2 | 1.01 ms |
+| 8 | ~2 km | 145 | 29 | 0 | 26 | 0.833 | 1.0 | 11 | 1.35 ms |
+| 8 | ~10 km | 192 | 6 | 0 | 2 | 0.970 | 1.0 | 116 | 3.38 ms |
+| 9 | ~200 m | 19 | 25 | 0 | 156 | 0.432 | 1.0 | 3 | 1.12 ms |
+| 9 | ~2 km | 145 | 18 | 0 | 37 | 0.890 | 1.0 | 48.5 | 2.15 ms |
+| 9 | ~10 km | 192 | 4 | 0 | 4 | 0.980 | 1.0 | 674 | 13.04 ms |
+
+Index: res 8 → 192 cells, res 9 → 650 cells. No false negatives for real lines (the
+cover checks cell/line intersection, not vertices). Precision is higher than for the
+point dataset at the same query sizes because route lines occupy contiguous cells.

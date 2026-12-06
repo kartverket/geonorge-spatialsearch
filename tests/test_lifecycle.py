@@ -113,3 +113,17 @@ def test_resolution_mismatch_rejected(store, config):
             SnapshotInput(UUID_POINTS, frozenset(), CellPolicy(9), {"type": "full"}, {}, {})
         )
     assert Store(store.path).policy == config.policy  # reopen without policy uses stored one
+
+
+def test_part_that_becomes_empty_fails_refresh_unless_allowed(store, config):
+    def ex(parts):
+        e = extraction([PT_A] * sum(parts.values()))
+        e.part_counts = parts
+        return e
+
+    ok = refresh(store, config, ex({"a": 1, "b": 1}))
+    out = refresh(store, config, ex({"a": 2, "b": 0}))
+    assert out.status == "failed" and "b (1 -> 0)" in out.error
+    assert active(store)["active_snapshot"]["id"] == ok.snapshot_id
+    allowed = refresh_dataset(store, config.dataset(UUID_POINTS), config, acquire_fn=lambda _: ex({"a": 2, "b": 0}), allow_part_drops=True)
+    assert allowed.status == "succeeded"

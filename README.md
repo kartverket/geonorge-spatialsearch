@@ -6,10 +6,10 @@ in **H3 cells shared with the polygon**. Source data is indexed offline; search
 uses only the precomputed dataset–cell occupancy. The governing specification is
 [AGENTS.md](AGENTS.md).
 
-**Status:** slice 2. Synthetic fixtures plus one real source: Grunnvannsborehull (NGU, OGC API
-Features), bounded to a Trondheim pilot bbox. The other three curated datasets are verified
-as open but their acquisition (WFS, Download API, Atom) is not implemented yet; searches report
-them as `unknown`. See [docs/plan.md](docs/plan.md) and [docs/sources.md](docs/sources.md).
+**Status:** slice 3. Synthetic fixtures plus two real sources bounded to a Trondheim pilot
+bbox: Grunnvannsborehull (NGU, OGC API Features, points) and Turrutebasen (Kartverket, WFS 2.0,
+lines). Brannstasjoner and Naturvernområder are verified as open but their acquisition
+(Download API, Atom) is not implemented yet; searches report them as `unknown`. See [docs/plan.md](docs/plan.md) and [docs/sources.md](docs/sources.md).
 
 ## Setup
 
@@ -42,7 +42,7 @@ curl -s -X POST localhost:8000/search -H 'content-type: application/json' \
 ## Real data (bounded pilot)
 
 ```bash
-uv run gss --config config/datasets.yaml --db data/real.sqlite index    # live fetch, ~1.5k points
+uv run gss --config config/datasets.yaml --db data/real.sqlite index    # live fetch, ~1.5k points + ~0.7k lines
 uv run gss --config config/datasets.yaml --db data/real.sqlite search examples/query_trondheim.geojson
 uv run pytest -m live                                                  # opt-in live service test
 uv run python experiments/eval_reference.py --dataset 82cd33ef-52dd-4c83-b2d6-e55a0941b33b [--resolution 9]
@@ -75,7 +75,7 @@ cd frontend && npm install && npm run dev      # http://localhost:5173
 
 | Path | Concern |
 |---|---|
-| `src/geonorge_spatialsearch/acquisition.py` | source adapters (local GeoJSON; OGC API Features paging logic) + provenance |
+| `src/geonorge_spatialsearch/acquisition.py` | source adapters (local GeoJSON, OGC API Features, WFS 2.0/GML) + provenance |
 | `geometry.py` | CRS / axis-order normalisation to lon/lat, validation, repair logging, supported region |
 | `cells.py` | the shared cell-selection policy (indexing and search) |
 | `indexer.py` | extraction → cells → snapshot; failure recording |
@@ -91,7 +91,10 @@ cd frontend && npm install && npm run dev      # http://localhost:5173
 
 ## Known limitations
 
-* One real dataset (points only), Trondheim pilot bbox only. WFS, Download API and Atom are not implemented.
+* Two real datasets (points, lines), Trondheim pilot bbox only. Download API and Atom are not implemented,
+  so no real polygons yet.
+* Live sources can change or be partially loaded during extraction (observed for the Turrutebasen WFS);
+  count/stability checks and a drop guard catch some, not all, such cases (docs/decicions.md D15).
 * At resolution 8, candidates for site-sized queries (~200 m) are mostly false positives
   (measured precision 0.12; recall 1.0). See the experiment log.
 * Cell sharing ≠ feature intersection: candidates can be false positives (covered by a test fixture).

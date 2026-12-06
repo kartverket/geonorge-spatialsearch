@@ -1,0 +1,85 @@
+{
+  "run_at": "2026-12-06T01:12:20+00:00",
+  "dataset": {
+    "uuid": "d1422d17-6d95-4ef1-96ab-8af31744dd63",
+    "title": "Turrutebasen",
+    "scope": {
+      "type": "bbox",
+      "bbox": [
+        10.2,
+        63.35,
+        10.6,
+        63.48
+      ],
+      "description": "Trondheim pilot bbox (bounded extraction, not national coverage)"
+    }
+  },
+  "source": {
+    "mechanism": "wfs",
+    "source": "https://wfs.geonorge.no/skwms1/wfs.turogfriluftsruter",
+    "retrieved_at": "2026-12-06T01:12:18+00:00"
+  },
+  "feature_count": 675,
+  "index": {
+    "index_scheme": "h3",
+    "resolution": 8,
+    "method_version": "h3-v4-planar-lonlat-dwithin-v1",
+    "epsilon_deg": 1e-05,
+    "h3_version": "4.5.1",
+    "coordinate_convention": "WGS84 lon/lat (x=longitude, y=latitude), planar edges",
+    "cell_count": 192,
+    "sqlite_bytes_single_dataset": 45056
+  },
+  "timing_s": {
+    "acquisition_live": 16.25,
+    "index_build_and_publish": 0.348
+  },
+  "reference": "Shapely 2 STRtree intersects, planar lon/lat, closed sets",
+  "metric_notes": "precision/recall are null when the denominator is 0; latency is in-process search() after the store is warm",
+  "seed": 20261206,
+  "results": {
+    "site_200m": {
+      "queries": 200,
+      "tp": 19,
+      "fp": 52,
+      "fn": 0,
+      "tn": 129,
+      "precision": 0.2676,
+      "recall": 1.0,
+      "median_query_cells": 2.0,
+      "search_latency_ms_median_warm": 1.01,
+      "search_latency_ms_p95_warm": 1.17
+    },
+    "local_2km": {
+      "queries": 200,
+      "tp": 145,
+      "fp": 29,
+      "fn": 0,
+      "tn": 26,
+      "precision": 0.8333,
+      "recall": 1.0,
+      "median_query_cells": 11.0,
+      "search_latency_ms_median_warm": 1.35,
+      "search_latency_ms_p95_warm": 1.64
+    },
+    "larger_10km": {
+      "queries": 200,
+      "tp": 192,
+      "fp": 6,
+      "fn": 0,
+      "tn": 2,
+      "precision": 0.9697,
+      "recall": 1.0,
+      "median_query_cells": 116.0,
+      "search_latency_ms_median_warm": 3.38,
+      "search_latency_ms_p95_warm": 5.17
+    }
+  },
+  "false_negatives": [],
+  "env": {
+    "python": "3.13.9",
+    "h3": "4.5.1",
+    "shapely": "2.2.0",
+    "machine": "x86_64"
+  }
+}

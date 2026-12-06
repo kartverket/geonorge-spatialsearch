@@ -25,7 +25,7 @@ def cmd_index(args) -> int:
     targets = [config.dataset(u) for u in args.dataset] if args.dataset else config.datasets
     failed = 0
     for d in targets:
-        out = refresh_dataset(store, d, config)
+        out = refresh_dataset(store, d, config, allow_part_drops=args.allow_part_drops)
         line = {"uuid": d.uuid, "title": d.title, "status": out.status}
         if out.error:
             line["error"] = out.error
@@ -75,6 +75,7 @@ def main(argv: list[str] | None = None) -> int:
     s = sub.add_parser("index", help="acquire and (re)index datasets")
     s.add_argument("--dataset", action="append", help="UUID (repeatable); default all")
     s.add_argument("--strict", action="store_true", help="exit 1 if any dataset failed")
+    s.add_argument("--allow-part-drops", action="store_true", help="accept collections/feature types that became empty")
     s.set_defaults(fn=cmd_index)
     s = sub.add_parser("search", help="search with a GeoJSON polygon file")
     s.add_argument("polygon")

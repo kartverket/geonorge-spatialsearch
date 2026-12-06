@@ -58,11 +58,20 @@ def build_cells(extraction: Extraction, policy: CellPolicy, region: Region) -> B
         "repaired_count": len(repairs),
         "repairs": repairs[:50],
         "advertised_count": extraction.advertised_count,
+        "part_counts": dict(extraction.part_counts),
         "warnings": list(extraction.warnings),
         "cell_count": len(cells),
         "build_seconds": round(time.perf_counter() - t0, 3),
     }
     return BuildResult(frozenset(cells), stats)
+
+
+def check_part_drops(store: Store, uuid: str, extraction: Extraction) -> None:
+    active = next((d["active_snapshot"] for d in store.datasets() if d["uuid"] == uuid), None)
+    previous = (active or {}).get("stats", {}).get("part_counts") or {}
+    dropped = [f"{p} ({n} -> 0)" for p, n in sorted(previous.items()) if n > 0 and extraction.part_counts.get(p, 0) == 0]
+    if dropped:
+        raise IndexBuildError(f"source parts became empty: {', '.join(dropped)}; use --allow-part-drops if this is real")
 
 
 @dataclass
@@ -79,9 +88,14 @@ def refresh_dataset(
     dataset: DatasetConfig,
     config: Config,
     acquire_fn: Callable[[DatasetConfig], Extraction] | None = None,
+    allow_part_drops: bool = False,
 ) -> RefreshOutcome:
     """Acquire, build and publish one dataset. A failure is recorded as the latest
-    attempt and leaves any previously active snapshot in place."""
+    attempt and leaves any previously active snapshot in place.
+
+    Unless ``allow_part_drops``, a source part (collection / feature type) that had
+    features in the active snapshot but returns none now fails the refresh: an
+    empty part is more likely a transient source state than a real deletion."""
     if not dataset.indexable:
         msg = f"eligibility is {dataset.eligibility!r}; only {sorted({'open', 'synthetic'})} may be indexed"
         store.record_attempt_failure(dataset.uuid, "refused", msg)
@@ -92,6 +106,8 @@ def refresh_dataset(
             extraction = acquire(dataset.acquisition, dataset.scope, config.base_dir)
         else:
             extraction = acquire_fn(dataset)
+        if not allow_part_drops:
+            check_part_drops(store, dataset.uuid, extraction)
         result = build_cells(extraction, store.policy, config.region)
         sid = store.publish_snapshot(
             SnapshotInput(

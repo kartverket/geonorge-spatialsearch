@@ -56,8 +56,20 @@ datasets:
     geometry_types: [LineString, MultiLineString, Point]
     scope: *pilot
     acquisition:
-      type: wfs  # not implemented yet; WFS exists but is not listed in dataset metadata
+      type: wfs  # WFS 2.0 (deegree); exists but is not listed in the dataset metadata
       url: https://wfs.geonorge.no/skwms1/wfs.turogfriluftsruter
+      version: 2.0.0
+      namespaces:
+        app: http://skjema.geonorge.no/SOSI/produktspesifikasjon/TurOgFriluftsruter/20171210
+      type_names:  # explicit allowlist: all 5 feature types advertised
+        - app:Fotrute
+        - app:Skiløype
+        - app:Sykkelrute
+        - app:AnnenRute
+        - app:RuteInfoPunkt
+      srs_name: urn:ogc:def:crs:EPSG::25833  # east/north; avoids lat/lon ambiguity
+      bbox_crs: urn:ogc:def:crs:EPSG::4258   # bbox sent in authority order (lat, lon)
+      bbox_pad_deg: 0.001
 
   - name: Naturvernområder
     uuid: 5857ec0a-8d2c-4cd8-baa2-0dc54ae213b4

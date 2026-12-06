@@ -90,13 +90,23 @@ matching cells desc, UUID asc (extent ordering, not relevance). Limits: vertices
 query cells (pre-check by geodesic area / average cell area, then exact count).
 
 ## D11 Acquisition
-Local GeoJSON and OGC API Features. OGC API Features: explicit collection allowlist,
-`rel=next` paging, `numberMatched` must equal retrieved count per collection, loops,
-fetch errors, page limits and duplicate IDs across pages are errors (never partial
-success); missing `numberMatched` gives a warning. HTTP: stdlib `urllib`, 60 s timeout,
-`Content-Crs` other than CRS84 and non-JSON content types are rejected. No retries.
-WFS, Download API and Atom are not implemented; those datasets fail with an explicit
-error and are reported as `unknown`.
+Local GeoJSON, OGC API Features and WFS 2.0. OGC API Features: explicit collection
+allowlist, `rel=next` paging, `numberMatched` must equal retrieved count per collection;
+loops, fetch errors, page limits and duplicate IDs across pages are errors (never partial
+success); missing `numberMatched` gives a warning. HTTP: stdlib `urllib`, timeouts
+(60 s JSON, 120 s XML), wrong `Content-Crs`/content type rejected. No retries.
+
+WFS 2.0: explicit feature-type allowlist; one unpaged GetFeature per type because the
+service does not implement result paging; `hits` before == `wfs:member` count == features
+read by GDAL == `hits` after, otherwise the extraction fails. GML is read with GDAL
+(pyogrio 0.12.1, GDAL 3.11.4) rather than a custom parser; only the WFS envelope
+(root attributes, member count) is read with ElementTree. Geometry is requested in an
+east/north CRS (EPSG:25833) and treated with `axis_order: authority`; the bbox is sent in
+the CRS's authority order. Rejected: GDAL's WFS driver (it would hide paging/count
+handling from us); a hand-written GML parser (AGENTS.md).
+
+The Download API and Atom are not implemented; those datasets fail explicitly and are
+reported as `unknown`.
 
 ## D12 Bounded pilot scope
 Extraction is bounded to one pilot bbox (Trondheim, lon 10.2–10.6, lat 63.35–63.48)
@@ -121,6 +131,15 @@ approximation (the backend relation uses planar lon/lat edges + ε). All GeoJSON
 through `ol/format/GeoJSON` with dataProjection EPSG:4326 ([lon, lat]) and
 featureProjection EPSG:3857. The dev server proxies `/api` to the FastAPI app, so no CORS
 configuration is added to the API. Base map: Kartverket `topograatone` tile cache.
+
+## D15 Source stability safeguards
+Motivated by the observed Turrutebasen reload (sources.md): a live service can return
+internally consistent but partial results. Safeguards: (1) WFS hits are re-checked after
+GetFeature; (2) the indexer refuses a refresh in which a collection/feature type that had
+features in the active snapshot returns zero (`--allow-part-drops` overrides); per-part
+counts are stored in snapshot stats. Not covered: a first import during a reload, and
+partial (non-zero) reloads on later refreshes. File-based distributions (Download
+API/Atom) are expected to be more stable and are preferred for the remaining datasets.
 
 ## Assumptions (unverified)
 * Planar lon/lat edges are an acceptable geometry model for Norwegian source data at

@@ -4,12 +4,18 @@ not normalise geometry or compute cells.
 
 from __future__ import annotations
 
+import io
 import json
+import urllib.request
+import xml.etree.ElementTree as ET
 from collections.abc import Callable
 from dataclasses import dataclass, field
-import urllib.request
 from pathlib import Path
 from urllib.parse import urlencode, urljoin
+
+import shapely
+import shapely.geometry
+from pyproj import CRS
 
 from .geometry import AxisOrder
 from .store import utcnow
@@ -29,6 +35,8 @@ class Extraction:
     complete: bool
     advertised_count: int | None = None
     warnings: list[str] = field(default_factory=list)
+    # Features per collection / feature type, used to detect suspicious drops.
+    part_counts: dict[str, int] = field(default_factory=dict)
 
 
 def _feature_id(feat: dict, i: int) -> str:
@@ -179,6 +187,148 @@ def http_get_json(url: str, timeout: float = 60.0) -> dict:
         raise AcquisitionError(f"GET {url} failed: {exc}") from exc
 
 
+def http_get_xml(url: str, timeout: float = 120.0) -> bytes:
+    """GET an XML/GML document as bytes."""
+    req = urllib.request.Request(url, headers={"Accept": "application/gml+xml, text/xml;q=0.9", "User-Agent": USER_AGENT})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            ctype = resp.headers.get("Content-Type") or ""
+            if "xml" not in ctype:
+                raise AcquisitionError(f"unexpected Content-Type {ctype!r} at {url}")
+            return resp.read()
+    except AcquisitionError:
+        raise
+    except OSError as exc:
+        raise AcquisitionError(f"GET {url} failed: {exc}") from exc
+
+
+WFS_NS = "http://www.opengis.net/wfs/2.0"
+FetchBytes = Callable[[str], bytes]
+
+
+def _wfs_root(doc: bytes, url: str) -> tuple[dict[str, str], int]:
+    """Root attributes of a WFS 2.0 response and its number of wfs:member children.
+
+    Only the XML envelope is inspected here; feature content is read by GDAL.
+    """
+    attrs: dict[str, str] = {}
+    members = 0
+    depth = 0
+    try:
+        for event, el in ET.iterparse(io.BytesIO(doc), events=("start", "end")):
+            if event == "start":
+                depth += 1
+                if depth == 1:
+                    if el.tag != f"{{{WFS_NS}}}FeatureCollection":
+                        text = " ".join("".join(el.itertext()).split())[:300] if el.tag.endswith("ExceptionReport") else ""
+                        raise AcquisitionError(f"{url}: expected wfs:FeatureCollection, got {el.tag} {text}".strip())
+                    attrs = dict(el.attrib)
+            else:
+                if depth == 2 and el.tag == f"{{{WFS_NS}}}member":
+                    members += 1
+                if depth == 2:
+                    el.clear()
+                depth -= 1
+    except ET.ParseError as exc:
+        raise AcquisitionError(f"{url}: invalid XML: {exc}") from exc
+    return attrs, members
+
+
+def _bbox_param(scope_bbox, pad: float, bbox_crs: str) -> str:
+    x0, y0, x1, y1 = scope_bbox
+    x0, y0, x1, y1 = x0 - pad, y0 - pad, x1 + pad, y1 + pad
+    crs = CRS.from_user_input(bbox_crs)
+    if crs.axis_info and crs.axis_info[0].direction.lower() in ("north", "south"):
+        vals = (y0, x0, y1, x1)  # authority axis order lat/lon (WFS 2.0 with urn CRS)
+    else:
+        vals = (x0, y0, x1, y1)
+    return ",".join(f"{v:.6f}" for v in vals) + "," + bbox_crs
+
+
+def acquire_wfs(acquisition: dict, scope: dict, fetch_bytes: FetchBytes = http_get_xml) -> Extraction:
+    """Fetch an explicit allowlist of WFS 2.0 feature types, bounded by the scope bbox.
+
+    The service does not implement result paging, so each type is fetched in one
+    request and completeness is checked against ``resultType=hits``: the hits
+    count, the number of wfs:member elements and the number of features GDAL
+    reads must all agree, and a second hits request after the GetFeature must
+    return the same count (detects source changes during extraction).
+    """
+    import pyogrio.raw
+
+    url = acquisition["url"].rstrip("?")
+    type_names = acquisition.get("type_names")
+    if not type_names:
+        raise AcquisitionError("wfs requires an explicit 'type_names' allowlist")
+    srs_name = acquisition["srs_name"]
+    base = {
+        "service": "WFS",
+        "version": acquisition.get("version", "2.0.0"),
+        "request": "GetFeature",
+    }
+    if acquisition.get("namespaces"):
+        base["namespaces"] = ",".join(f"xmlns({p}={u})" for p, u in acquisition["namespaces"].items())
+    if scope.get("type") == "bbox":
+        base["bbox"] = _bbox_param(scope["bbox"], float(acquisition.get("bbox_pad_deg", 0.001)), acquisition["bbox_crs"])
+    elif scope.get("type") != "full":
+        raise AcquisitionError(f"scope type {scope.get('type')!r} cannot be used for extraction")
+    features: list[tuple[str, dict | None]] = []
+    per_type = {}
+    for type_name in type_names:
+        params = {**base, "typeNames": type_name}
+        hits_url = f"{url}?{urlencode({**params, 'resultType': 'hits'})}"
+        hits_attrs, _ = _wfs_root(fetch_bytes(hits_url), hits_url)
+        matched = hits_attrs.get("numberMatched", "unknown")
+        if not matched.isdigit():
+            raise AcquisitionError(f"{type_name}: numberMatched={matched!r}; completeness cannot be verified")
+        expected = int(matched)
+        get_url = f"{url}?{urlencode({**params, 'srsName': srs_name})}"
+        doc = fetch_bytes(get_url)
+        attrs, members = _wfs_root(doc, get_url)
+        fids: list[str] = []
+        geoms: list[dict | None] = []
+        if members:
+            meta, _, wkb, fields = pyogrio.raw.read(doc, columns=["gml_id"], DOWNLOAD_SCHEMA="NO")
+            names = list(meta["fields"])
+            ids = fields[names.index("gml_id")] if "gml_id" in names else [None] * len(wkb)
+            for i, (fid, w) in enumerate(zip(ids, wkb)):
+                fids.append(f"{type_name}/{fid if fid is not None else f'#{i}'}")
+                geoms.append(None if w is None else shapely.geometry.mapping(shapely.from_wkb(w)))
+        if not (expected == members == len(geoms)):
+            raise AcquisitionError(
+                f"{type_name}: hits={expected}, wfs:member={members}, read by GDAL={len(geoms)}; incomplete or unreadable"
+            )
+        after = _wfs_root(fetch_bytes(hits_url), hits_url)[0].get("numberMatched")
+        if after != matched:
+            raise AcquisitionError(f"{type_name}: numberMatched changed from {matched} to {after} during extraction")
+        features.extend(zip(fids, geoms))
+        per_type[type_name] = {
+            "hits_url": hits_url,
+            "get_url": get_url,
+            "number_matched": expected,
+            "retrieved": len(geoms),
+            "response_timestamp": attrs.get("timeStamp"),
+        }
+    return Extraction(
+        features=features,
+        crs=srs_name,
+        axis_order="authority",  # GML coordinates follow the srsName axis order
+        scope=scope,
+        provenance={
+            "mechanism": "wfs",
+            "source": url,
+            "type_names": per_type,
+            "retrieved_at": utcnow(),
+            "crs": srs_name,
+            "axis_order": "authority",
+            "reader": f"GDAL {pyogrio.__gdal_version_string__} GML driver via pyogrio {pyogrio.__version__}",
+        },
+        complete=True,
+        advertised_count=sum(t["number_matched"] for t in per_type.values()),
+        part_counts={t: v["retrieved"] for t, v in per_type.items()},
+    )
+
+
 def acquire_ogc_api_features(acquisition: dict, scope: dict, fetch_json: FetchJson = http_get_json) -> Extraction:
     """Fetch an explicit allowlist of collections, bounded by the scope bbox.
 
@@ -230,6 +380,7 @@ def acquire_ogc_api_features(acquisition: dict, scope: dict, fetch_json: FetchJs
         complete=True,
         advertised_count=None if None in counts else sum(counts),
         warnings=warnings,
+        part_counts={cid: c["retrieved"] for cid, c in per_collection.items()},
     )
 
 
@@ -246,4 +397,6 @@ def acquire(acquisition: dict, scope: dict, base_dir: Path) -> Extraction:
         )
     if kind == "ogc_api_features":
         return acquire_ogc_api_features(acquisition, scope)
+    if kind == "wfs":
+        return acquire_wfs(acquisition, scope)
     raise AcquisitionError(f"acquisition type {kind!r} is not implemented in this prototype slice")

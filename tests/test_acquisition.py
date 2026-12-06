@@ -162,3 +162,101 @@ def test_http_get_json_checks_content_crs(http_server):
         http_get_json(base + "/html")
     with pytest.raises(AcquisitionError, match="503"):
         http_get_json(base + "/err")
+
+
+# --- WFS 2.0 (GML 3.2 parsed by GDAL) -------------------------------------------------
+
+APP = "http://example.test/app"
+WFS_URL = "https://wfs.example.test/wfs"
+
+
+def wfs_doc(n_lines: int, matched="unknown", returned="0") -> bytes:
+    members = "".join(
+        f"""<wfs:member><app:Rute gml:id="rute.{i}"><app:senterlinje>
+<gml:LineString gml:id="rute.{i}.g" srsName="urn:ogc:def:crs:EPSG::25833">
+<gml:posList>{270000 + i * 10} 7040000 {270000 + i * 10} 7040500</gml:posList></gml:LineString>
+</app:senterlinje></app:Rute></wfs:member>"""
+        for i in range(n_lines)
+    )
+    return f"""<?xml version="1.0" encoding="UTF-8"?>
+<wfs:FeatureCollection xmlns:wfs="http://www.opengis.net/wfs/2.0" xmlns:gml="http://www.opengis.net/gml/3.2"
+ xmlns:app="{APP}" timeStamp="2026-12-06T01:00:00Z" numberMatched="{matched}" numberReturned="{returned}">{members}
+</wfs:FeatureCollection>""".encode()
+
+
+def hits_doc(n) -> bytes:
+    return wfs_doc(0, matched=str(n))
+
+
+def wfs_fetcher(hits_seq, n_members):
+    """hits_seq: numberMatched values returned by successive hits requests."""
+    calls = []
+    hits = iter(hits_seq)
+
+    def fetch(url):
+        calls.append(url)
+        if "resultType=hits" in url:
+            return hits_doc(next(hits))
+        return wfs_doc(n_members)
+
+    fetch.calls = calls
+    return fetch
+
+
+WFS_ACQ = {
+    "url": WFS_URL,
+    "namespaces": {"app": APP},
+    "type_names": ["app:Rute"],
+    "srs_name": "urn:ogc:def:crs:EPSG::25833",
+    "bbox_crs": "urn:ogc:def:crs:EPSG::4258",
+    "bbox_pad_deg": 0.0,
+}
+WFS_SCOPE = {"type": "bbox", "bbox": [10.2, 63.35, 10.6, 63.48]}
+
+
+def test_wfs_reads_gml_and_checks_counts():
+    from urllib.parse import parse_qs, urlparse
+
+    from geonorge_spatialsearch.acquisition import acquire_wfs
+    from geonorge_spatialsearch.geometry import Region, SourceTransform, normalize_source_geometry
+
+    f = wfs_fetcher([3, 3], 3)
+    ex = acquire_wfs(WFS_ACQ, WFS_SCOPE, f)
+    assert [fid for fid, _ in ex.features] == ["app:Rute/rute.0", "app:Rute/rute.1", "app:Rute/rute.2"]
+    assert ex.part_counts == {"app:Rute": 3} and ex.axis_order == "authority"
+    q = parse_qs(urlparse(f.calls[1]).query)
+    assert q["bbox"] == ["63.350000,10.200000,63.480000,10.600000,urn:ogc:def:crs:EPSG::4258"]  # lat/lon for 4258
+    assert q["srsName"] == ["urn:ogc:def:crs:EPSG::25833"] and q["namespaces"] == [f"xmlns(app={APP})"]
+    g = normalize_source_geometry(ex.features[0][1], SourceTransform(ex.crs, ex.axis_order), Region()).geometry
+    assert g.geom_type == "LineString" and 10 < g.coords[0][0] < 11 and 63 < g.coords[0][1] < 64  # east/north -> lon/lat
+
+
+@pytest.mark.parametrize(
+    "hits, members, msg",
+    [
+        (["unknown"], 0, "cannot be verified"),
+        ([3, 3], 2, "hits=3, wfs:member=2"),
+        ([3, 4], 3, "changed from 3 to 4"),
+    ],
+)
+def test_wfs_incomplete_extractions_fail(hits, members, msg):
+    from geonorge_spatialsearch.acquisition import acquire_wfs
+
+    def fetch(url, seq=iter(hits)):
+        if "resultType=hits" in url:
+            v = next(seq)
+            return wfs_doc(0, matched=str(v))
+        return wfs_doc(members)
+
+    with pytest.raises(AcquisitionError, match=msg):
+        acquire_wfs(WFS_ACQ, WFS_SCOPE, fetch)
+
+
+def test_wfs_exception_report_is_error():
+    from geonorge_spatialsearch.acquisition import acquire_wfs
+
+    report = b"""<ows:ExceptionReport xmlns:ows="http://www.opengis.net/ows/1.1" version="2.0.0">
+<ows:Exception exceptionCode="InvalidParameterValue"><ows:ExceptionText>Unknown type</ows:ExceptionText></ows:Exception>
+</ows:ExceptionReport>"""
+    with pytest.raises(AcquisitionError, match="Unknown type"):
+        acquire_wfs(WFS_ACQ, WFS_SCOPE, lambda url: report)

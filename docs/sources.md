@@ -19,7 +19,7 @@ All four UUIDs resolve, titles match `config/datasets.yaml`, `AccessIsOpendata=t
 | Dataset | Original config | Listed in metadata | Decision |
 |---|---|---|---|
 | Brannstasjoner | `geonorge_download` | Geonorge Download API (FGDB, GML, SOSI, PostGIS; county/municipality/national); Atom feeds per format | keep; **not implemented** |
-| Turrutebasen | `wfs` `wfs.geonorge.no/skwms1/wfs.turogfriluftsruter` | Download API (FGDB, GML, GPX, SOSI, PostGIS); Atom feeds; WMS. **No WFS listed.** | WFS exists (GetCapabilities OK, WFS 2.0.0/1.1.0, `ImplementsResultPaging`), but is not linked from the dataset record; keep as candidate, **not implemented** |
+| Turrutebasen | `wfs` `wfs.geonorge.no/skwms1/wfs.turogfriluftsruter` | Download API (FGDB, GML, GPX, SOSI, PostGIS); Atom feeds; WMS. **No WFS listed.** | WFS exists but is not linked from the dataset record; **implemented** (see below). The Download API is the better-documented alternative |
 | Naturvernområder | `atom` `.../atom/atom_tjenestefeed.xml` | Download API (Miljødirektoratet), own download page, ArcGIS REST, Atom `.../atom/datasett/vern.xml` | the configured URL is a **service-level** feed covering many datasets; switched to the dataset-level feed from metadata; **not implemented** |
 | Grunnvannsborehull | `ogc_api_features` `geo.ngu.no/api/features/grunnvannborehull` | exactly this (`OGC:API-Features`), plus Download API, Atom | **implemented** |
 
@@ -44,6 +44,30 @@ All four UUIDs resolve, titles match `config/datasets.yaml`, `AccessIsOpendata=t
   (2026-11-19T23:00Z) and the response carries `timeStamp`; their meaning as a data
   revision is undocumented, so they are stored as raw provenance and
   `source_updated_at` is left unknown.
+
+## Turrutebasen WFS contract (verified 2026-12-06)
+
+* WFS 2.0.0 / 1.1.0 (deegree). Feature types (namespace
+  `http://skjema.geonorge.no/SOSI/produktspesifikasjon/TurOgFriluftsruter/20171210`):
+  `app:Fotrute`, `app:Skiløype`, `app:Sykkelrute`, `app:AnnenRute` (LineString),
+  `app:RuteInfoPunkt` (Point). All five are on the allowlist.
+* Output formats: GML 3.2 only (no GeoJSON). Read with the GDAL GML driver via pyogrio,
+  `DOWNLOAD_SCHEMA=NO` (no DescribeFeatureType request; only geometry and `gml_id` are used).
+* `ImplementsResultPaging = FALSE`. GetFeature responses have `numberMatched="unknown"` and
+  `numberReturned="0"` even when members are returned (deegree quirk, stated in the response).
+  `resultType=hits` returns a real `numberMatched`.
+* Default CRS `urn:ogc:def:crs:EPSG::4258` (lat/lon authority order). We request
+  `srsName=urn:ogc:def:crs:EPSG::25833` (east/north) and send the bbox in EPSG::4258 as
+  `lat_min,lon_min,lat_max,lon_max`.
+* Server bbox filtering, exact pilot bbox vs 0.05°-padded request, intersection computed
+  locally in lon/lat: 674 features should intersect, 0 missing, 0 returned without
+  intersecting (lines crossing the edge included).
+* **Instability observed** 2026-12-06 01:55–02:20 CET: for the same bbox, `app:Fotrute`
+  went 152 → 156 → 166 → 169 → 477 → 478, `app:Sykkelrute` was 0 in one run (both hits and
+  GetFeature) and 46 otherwise; one GetFeature timed out after 120 s. Fotrute ids only
+  increased (none removed) and new features carried old `oppdateringsdato` (latest
+  2025-02-26), consistent with a bulk reload in progress (not confirmed with the provider).
+  During such a reload, hits and GetFeature agree, so count checks alone cannot detect it.
 
 ## Pilot scope
 
