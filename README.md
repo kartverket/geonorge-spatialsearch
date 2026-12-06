@@ -49,8 +49,14 @@ uv run python experiments/eval_reference.py --dataset 82cd33ef-52dd-4c83-b2d6-e5
 # datasets with scope 'full' need a query area, e.g. --query-bbox 10.2 63.35 10.6 63.48
 ```
 
-The evaluation compares candidates with direct Shapely intersection on the same acquired
-features and writes `experiments/results/eval_*.json`. Results: [docs/experiment-log.md](docs/experiment-log.md).
+```bash
+uv run python experiments/eval_representative.py   # fixed named polygons x all four datasets, res 8 and 9 (~5 min)
+uv run python experiments/summarize.py             # regenerate docs/results.md from experiments/results/*.json
+```
+
+Both evaluations compare candidates with direct Shapely intersection on the same acquired
+features. **Results summary: [docs/results.md](docs/results.md)** (generated); narrative and
+superseded runs: [docs/experiment-log.md](docs/experiment-log.md).
 
 ## Map client
 
@@ -92,9 +98,9 @@ cd frontend && npm install && npm run dev      # http://localhost:5173
 | `tests/`, `tests/fixtures/synthetic/` | test suite; deterministic synthetic GeoJSON (also used by the demo config) |
 | `scripts/` | one-off utilities (fixture generation) |
 | `examples/` | example search polygons |
-| `docs/` | plan, decisions, experiment log, AI tool example |
+| `docs/` | plan, decisions, sources, results summary, experiment log, AI tool example |
 | `frontend/` | React + OpenLayers map client for testing the API |
-| `experiments/` | reference evaluation script and its JSON results |
+| `experiments/` | evaluation scripts (random queries, representative polygons), JSON results, summary generator |
 
 ## Known limitations
 

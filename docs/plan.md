@@ -41,6 +41,11 @@ no cell match / unknown, query and matching cells, scopes, dataset registry). H3
 choropleth of datasets per cell with green search-area cells and clickable cell details
 (`GET /cells`, `GET /cells/{id}`).
 
+## Closing (done)
+
+Representative-polygon evaluation, generated results summary (docs/results.md), AI tool
+example regenerated against the real index, fresh-copy reproducibility check (README).
+
 ## Later slices (not started)
 
 1. Extend the evaluation (`experiments/eval_reference.py`) to multi-dataset queries and

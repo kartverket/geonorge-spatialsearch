@@ -170,3 +170,23 @@ the fixed plan. Results in `experiments/results/` and `experiments/results/trond
 
 Range scans: ~0.01 ms per parent (res 5–7), counts identical to a `cell_to_parent` rollup.
 H3 cell area at lat ~63°: res 8 ≈ 0.47 km² (global average 0.74 km²).
+
+## 2026-12-06 — representative polygons and consolidated results
+
+`experiments/eval_representative.py`: 8 fixed named polygons (3 site ~150 × 100 m, 3 local
+~1.5 km, 2 larger ~10 km) × 4 datasets, res 8 and 9 built from one acquisition (wall 278 s,
+peak RSS 1.76 GB). 0 false negatives; precision site 0.33 / 0.33, local 0.75 / 1.00, larger
+1.00 / 1.00, all 0.79 / 0.88 (res 8 / 9). Full tables in [results.md](results.md), which is
+now generated from the JSON results by `experiments/summarize.py`.
+
+## 2026-12-06 — reproducibility check from a clean copy
+
+Copied all tracked + untracked-not-ignored files (excluding `experiments/results/`) to an
+empty directory and followed the README literally: `uv sync --locked`; `uv run pytest`
+(102 passed); fixture regeneration byte-identical; synthetic index + search; real index of all
+four datasets with `--strict` (all succeeded, wall 147 s, peak RSS 1.56 GB, Turrutebasen
+175 791 features → 100 004 cells); real search identical to the working tree;
+`pytest -m live` (4 passed); frontend `npm ci`, `npm test` (11 passed), `npm run build`,
+`npm run lint` clean; API + Vite dev server, browser search and cell click with no console
+errors. Port 8000 was occupied on this machine, so the API ran on 8765 with
+`GSS_API=http://127.0.0.1:8765` as documented in `frontend/README.md`.
