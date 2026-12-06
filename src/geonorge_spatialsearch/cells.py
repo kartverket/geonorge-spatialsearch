@@ -1,6 +1,6 @@
 """Cell-selection policy shared by index production and search.
 
-Relation (see docs/decicions.md, D3-D5):
+Relation (see docs/decisions.md, D3-D5):
 
 * Points: the H3 cell returned by ``latlng_to_cell`` (library tie-breaking).
 * Lines, polygons and query polygons: every cell whose boundary polygon, drawn

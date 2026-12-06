@@ -6,7 +6,7 @@ h3-py 4.5.1, Shapely 2.2.0, pyproj 3.8.0.
 ## 2026-12-06 — slice 1 (synthetic fixtures only)
 
 **Arc–chord deviation of H3 edges vs planar lon/lat**: see table in
-[decicions.md](decicions.md) D4 (great-circle midpoint vs chord, lat 55–82, lon −10–35).
+[decisions.md](decisions.md) D4 (great-circle midpoint vs chord, lat 55–82, lon −10–35).
 
 **H3 `overlap` mode vs planar intersection reference** (res 8, 300 random triangles,
 sizes 0.0005–0.01°, lat 58–70): 0 missing, 0 extra cells.

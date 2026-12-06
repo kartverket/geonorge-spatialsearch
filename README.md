@@ -129,7 +129,7 @@ cd frontend && npm install && npm run dev      # http://localhost:5173
   Turrutebasen are national. The Download API adapter supports national files only; Atom one file per dataset.
 * Very large query polygons are slow (≈0.36 s for ~24k query cells), dominated by the query cover.
 * Live sources can change or be partially loaded during extraction (observed for the Turrutebasen WFS);
-  count/stability checks and a drop guard catch some, not all, such cases (docs/decicions.md D15).
+  count/stability checks and a drop guard catch some, not all, such cases (docs/decisions.md D15).
 * At resolution 8, candidates for site-sized queries (~200 m) are mostly false positives
   (measured precision 0.12; recall 1.0). See the experiment log.
 * Cell sharing ≠ feature intersection: candidates can be false positives (covered by a test fixture).
@@ -139,7 +139,7 @@ cd frontend && npm install && npm run dev      # http://localhost:5173
 * H3 resolutions 7–10 only (the tolerance ε is verified only there). One resolution per store.
 * The map client is a local test tool (Vite dev server); it is not deployed anywhere.
 
-See [docs/decicions.md](docs/decicions.md) and [docs/experiment-log.md](docs/experiment-log.md).
+See [docs/decisions.md](docs/decisions.md) and [docs/experiment-log.md](docs/experiment-log.md).
 
 ## Licence
 
