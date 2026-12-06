@@ -37,7 +37,9 @@ file (user decision); lookup join order fixed for large snapshots.
 ## Map client (done)
 
 React + OpenLayers test client in `frontend/` (draw/edit polygon, search, candidates /
-no cell match / unknown, query and matching cells, scopes, dataset registry).
+no cell match / unknown, query and matching cells, scopes, dataset registry). H3
+choropleth of datasets per cell with green search-area cells and clickable cell details
+(`GET /cells`, `GET /cells/{id}`).
 
 ## Later slices (not started)
 

@@ -1,27 +1,29 @@
-import { useEffect, useLayoutEffect, useRef } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import Map from 'ol/Map'
 import View from 'ol/View'
 import TileLayer from 'ol/layer/Tile'
 import VectorLayer from 'ol/layer/Vector'
+import VectorImageLayer from 'ol/layer/VectorImage'
 import VectorSource from 'ol/source/Vector'
 import XYZ from 'ol/source/XYZ'
 import GeoJSON from 'ol/format/GeoJSON'
 import { Draw, Modify, Snap } from 'ol/interaction'
 import { Fill, Stroke, Style, Text } from 'ol/style'
-import { fromLonLat, transformExtent } from 'ol/proj'
-import { fromExtent } from 'ol/geom/Polygon'
-import Feature from 'ol/Feature'
-import type { Geometry, Polygon, MultiPolygon } from 'ol/geom'
+import { fromLonLat, toLonLat, transformExtent } from 'ol/proj'
+import Polygon, { fromExtent } from 'ol/geom/Polygon'
+import Feature, { type FeatureLike } from 'ol/Feature'
+import type { Geometry, MultiPolygon } from 'ol/geom'
+import { latLngToCell } from 'h3-js'
 import 'ol/ol.css'
 import type { QueryGeometry } from './api'
-import { cellsToFeatures } from './geo'
+import { bboxCells, cellColor, cellRing, clipBBox, estimateCells, MAX_GRID_CELLS, type BBox } from './choropleth'
 
 // Data in GeoJSON is WGS84 [lon, lat]; the map renders in Web Mercator.
 const fmt = new GeoJSON({ dataProjection: 'EPSG:4326', featureProjection: 'EPSG:3857' })
 
 export interface ScopeBox {
   label: string
-  bbox: [number, number, number, number]
+  bbox: BBox
 }
 
 interface Props {
@@ -29,21 +31,30 @@ interface Props {
   onGeometryChange: (g: QueryGeometry | null) => void
   drawing: boolean
   onDrawEnd: () => void
+  resolution: number | null
+  /** Known dataset counts per cell; cells missing from the map are not loaded yet. */
+  occupancy: ReadonlyMap<string, number>
+  maxCount: number
   queryCells: string[]
   matchingCells: string[]
+  selectedCell: string | null
+  onCellClick: (cell: string) => void
+  /** Grid cells currently in view (empty when zoomed out too far), with the clipped bbox. */
+  onViewCells: (bbox: BBox | null, cells: string[]) => void
   scopes: ScopeBox[]
-  region: [number, number, number, number] | null
+  region: BBox | null
   fitKey: number
 }
 
 const styles = {
-  query: new Style({ stroke: new Stroke({ color: '#1d4ed8', width: 2 }), fill: new Fill({ color: 'rgba(29,78,216,0.08)' }) }),
-  queryCell: new Style({ stroke: new Stroke({ color: 'rgba(37,99,235,0.7)', width: 1 }) }),
-  matchCell: new Style({ stroke: new Stroke({ color: '#b91c1c', width: 1.5 }), fill: new Fill({ color: 'rgba(220,38,38,0.35)' }) }),
+  query: new Style({ stroke: new Stroke({ color: '#1d4ed8', width: 2.5 }) }),
+  matchCell: new Style({ stroke: new Stroke({ color: '#dc2626', width: 2.5 }) }),
+  selected: new Style({ stroke: new Stroke({ color: '#111827', width: 3.5 }) }),
   region: new Style({ stroke: new Stroke({ color: 'rgba(80,80,80,0.6)', width: 1, lineDash: [2, 6] }) }),
+  pending: new Style({ stroke: new Stroke({ color: 'rgba(100,116,139,0.35)', width: 1 }) }),
 }
 
-function scopeStyle(f: Feature) {
+function scopeStyle(f: FeatureLike) {
   return new Style({
     stroke: new Stroke({ color: '#c2410c', width: 2, lineDash: [8, 6] }),
     text: new Text({
@@ -56,9 +67,16 @@ function scopeStyle(f: Feature) {
   })
 }
 
-function bboxFeature(bbox: [number, number, number, number], props: Record<string, unknown>) {
+function bboxFeature(bbox: BBox, props: Record<string, unknown>) {
   const f = new Feature(fromExtent(transformExtent(bbox, 'EPSG:4326', 'EPSG:3857')))
   f.setProperties(props)
+  return f
+}
+
+function cellFeature(cell: string): Feature<Geometry> {
+  const ring = cellRing(cell).map((p) => fromLonLat(p))
+  const f = new Feature<Geometry>(new Polygon([ring]))
+  f.setId(cell)
   return f
 }
 
@@ -67,20 +85,68 @@ export default function MapView(props: Props) {
   const map = useRef<Map | null>(null)
   const sources = useRef({
     query: new VectorSource<Feature<Geometry>>(),
-    queryCells: new VectorSource<Feature<Geometry>>(),
+    grid: new VectorSource<Feature<Geometry>>(),
     matchCells: new VectorSource<Feature<Geometry>>(),
+    selected: new VectorSource<Feature<Geometry>>(),
     scopes: new VectorSource<Feature<Geometry>>(),
     region: new VectorSource<Feature<Geometry>>(),
   })
+  const gridLayer = useRef<VectorImageLayer<VectorSource<Feature<Geometry>>> | null>(null)
+  const featureCache = useRef(new globalThis.Map<string, Feature<Geometry>>())
+  const viewCells = useRef<string[]>([])
+  const styleCache = useRef(new globalThis.Map<string, Style>())
   const lastEmitted = useRef<string | null>(null)
   const emitRef = useRef<() => void>(() => {})
+  const refreshGridRef = useRef<() => void>(() => {})
+  const [gridNote, setGridNote] = useState<string | null>(null)
   const cb = useRef(props)
   useLayoutEffect(() => {
     cb.current = props
   })
 
+  const queryCellSet = useRef(new Set<string>())
+
+  // Grid features = cells in view ∪ query cells (so the search area stays visible when zoomed out).
+  const rebuildGrid = () => {
+    const s = sources.current.grid
+    const wanted = new Set([...viewCells.current, ...queryCellSet.current])
+    const cache = featureCache.current
+    if (cache.size > 60_000) {
+      for (const k of cache.keys()) if (!wanted.has(k)) cache.delete(k)
+    }
+    const feats: Feature<Geometry>[] = []
+    for (const c of wanted) {
+      let f = cache.get(c)
+      if (!f) {
+        f = cellFeature(c)
+        cache.set(c, f)
+      }
+      feats.push(f)
+    }
+    s.clear(true)
+    s.addFeatures(feats)
+  }
+
+  const gridStyle = (f: FeatureLike) => {
+    const cell = f.getId() as string
+    const { occupancy, maxCount } = cb.current
+    const count = occupancy.get(cell)
+    if (count === undefined) return styles.pending
+    const inQuery = queryCellSet.current.has(cell)
+    const key = `${count}|${inQuery ? 1 : 0}|${maxCount}`
+    let st = styleCache.current.get(key)
+    if (!st) {
+      const c = cellColor(count, maxCount, inQuery)
+      st = new Style({ fill: new Fill({ color: c.fill }), stroke: new Stroke({ color: c.stroke, width: 1 }) })
+      styleCache.current.set(key, st)
+    }
+    return st
+  }
+
   useEffect(() => {
     const s = sources.current
+    const grid = new VectorImageLayer({ source: s.grid, style: gridStyle, imageRatio: 1.5 })
+    gridLayer.current = grid
     const m = new Map({
       target: el.current!,
       layers: [
@@ -91,13 +157,14 @@ export default function MapView(props: Props) {
             maxZoom: 18,
           }),
         }),
+        grid,
         new VectorLayer({ source: s.region, style: styles.region }),
-        new VectorLayer({ source: s.scopes, style: (f) => scopeStyle(f as Feature) }),
-        new VectorLayer({ source: s.queryCells, style: styles.queryCell }),
+        new VectorLayer({ source: s.scopes, style: scopeStyle }),
         new VectorLayer({ source: s.matchCells, style: styles.matchCell }),
         new VectorLayer({ source: s.query, style: styles.query }),
+        new VectorLayer({ source: s.selected, style: styles.selected }),
       ],
-      view: new View({ center: fromLonLat([10.4, 63.42]), zoom: 11 }),
+      view: new View({ center: fromLonLat([10.4, 63.42]), zoom: 12 }),
     })
     const emit = () => {
       const feats = s.query.getFeatures()
@@ -114,10 +181,61 @@ export default function MapView(props: Props) {
     modify.on('modifyend', emit)
     m.addInteraction(modify)
     m.addInteraction(new Snap({ source: s.query }))
+
+    const refreshGrid = () => {
+      const { resolution, region } = cb.current
+      const size = m.getSize()
+      if (resolution === null || !region || !size) return
+      const view = transformExtent(m.getView().calculateExtent(size), 'EPSG:3857', 'EPSG:4326') as BBox
+      const bbox = clipBBox(view, region)
+      if (!bbox) {
+        viewCells.current = []
+        setGridNote('Outside the supported region: no grid.')
+        cb.current.onViewCells(null, [])
+      } else {
+        const est = estimateCells(bbox, resolution)
+        if (est > MAX_GRID_CELLS) {
+          viewCells.current = []
+          setGridNote(`Zoom in to show the H3 grid (~${Math.round(est).toLocaleString()} cells in view; limit ${MAX_GRID_CELLS.toLocaleString()}).`)
+          cb.current.onViewCells(null, [])
+        } else {
+          viewCells.current = bboxCells(bbox, resolution)
+          setGridNote(null)
+          cb.current.onViewCells(bbox, viewCells.current)
+        }
+      }
+      rebuildGrid()
+    }
+    refreshGridRef.current = refreshGrid
+    m.on('moveend', refreshGrid)
+    m.on('singleclick', (e) => {
+      const { resolution, drawing } = cb.current
+      if (drawing || resolution === null) return
+      const [lon, lat] = toLonLat(e.coordinate)
+      cb.current.onCellClick(latLngToCell(lat, lon, resolution))
+    })
     map.current = m
     emitRef.current = emit
     return () => m.setTarget(undefined)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
+
+  // Recompute the grid once the index resolution / region is known.
+  useEffect(() => {
+    refreshGridRef.current()
+  }, [props.resolution, props.region])
+
+  // Restyle when counts or scale change.
+  useEffect(() => {
+    gridLayer.current?.changed()
+  }, [props.occupancy, props.maxCount])
+
+  useEffect(() => {
+    queryCellSet.current = new Set(props.queryCells)
+    rebuildGrid()
+    gridLayer.current?.changed()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [props.queryCells])
 
   // Draw interaction: a new polygon replaces the previous one.
   useEffect(() => {
@@ -160,16 +278,16 @@ export default function MapView(props: Props) {
   }, [props.fitKey])
 
   useEffect(() => {
-    const s = sources.current.queryCells
-    s.clear()
-    s.addFeatures(fmt.readFeatures({ type: 'FeatureCollection', features: cellsToFeatures(props.queryCells) }))
-  }, [props.queryCells])
-
-  useEffect(() => {
     const s = sources.current.matchCells
     s.clear()
-    s.addFeatures(fmt.readFeatures({ type: 'FeatureCollection', features: cellsToFeatures(props.matchingCells) }))
+    s.addFeatures(props.matchingCells.map(cellFeature))
   }, [props.matchingCells])
+
+  useEffect(() => {
+    const s = sources.current.selected
+    s.clear()
+    if (props.selectedCell) s.addFeature(cellFeature(props.selectedCell))
+  }, [props.selectedCell])
 
   useEffect(() => {
     const s = sources.current.scopes
@@ -183,5 +301,10 @@ export default function MapView(props: Props) {
     if (props.region) s.addFeature(bboxFeature(props.region, {}))
   }, [props.region])
 
-  return <div ref={el} className="map" />
+  return (
+    <>
+      <div ref={el} className="map" />
+      {gridNote && <div className="grid-note">{gridNote}</div>}
+    </>
+  )
 }

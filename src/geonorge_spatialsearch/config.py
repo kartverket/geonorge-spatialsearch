@@ -38,6 +38,7 @@ class DatasetConfig:
 class SearchLimits:
     max_vertices: int = 10_000
     max_query_cells: int = 100_000
+    max_view_cells: int = 20_000
 
 
 @dataclass

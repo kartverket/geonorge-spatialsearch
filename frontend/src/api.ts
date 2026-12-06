@@ -120,3 +120,29 @@ export function search(geometry: QueryGeometry): Promise<SearchResponse> {
     body: JSON.stringify({ geometry, include_query_cells: true, include_matching_cells: true }),
   })
 }
+
+export interface ViewportCells {
+  resolution: number
+  bbox: [number, number, number, number] | null
+  view_cell_count: number
+  cells: { cell: string; datasets: string[] }[]
+}
+
+export function getViewportCells(bbox: [number, number, number, number], signal?: AbortSignal): Promise<ViewportCells> {
+  return request(`/cells?bbox=${bbox.map((v) => v.toFixed(6)).join(',')}`, { signal })
+}
+
+export type CellDatasetStatus = 'occupied' | 'not_occupied' | 'unknown'
+
+export interface CellInfo {
+  cell: string
+  resolution: number
+  center_lonlat: [number, number]
+  occupied_count: number
+  datasets: (DatasetRef & { status: CellDatasetStatus; reason?: string; scope_relation?: ScopeRelation; warnings?: string[] })[]
+  notes: string[]
+}
+
+export function getCellInfo(cell: string): Promise<CellInfo> {
+  return request(`/cells/${encodeURIComponent(cell)}`)
+}

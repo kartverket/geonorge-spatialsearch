@@ -70,6 +70,10 @@ cd frontend && npm install && npm run dev      # http://localhost:5173
   resolution and query cell count. Invalid, out-of-region or oversized queries → HTTP 422.
 * `GET /datasets` — whole registry with eligibility, declared scope, latest attempt and
   active snapshot (provenance, freshness, cell count).
+* `GET /cells?bbox=min_lon,min_lat,max_lon,max_lat` — for map display: occupied cells (with dataset
+  UUIDs) among the cells overlapping the bbox, clipped to the supported region; >20 000 cells → 422.
+* `GET /cells/{cell_id}` — per-dataset status of one cell: `occupied`, `not_occupied` (inside the
+  indexed scope) or `unknown` (not indexed / cell not inside the scope). Wrong resolution → 422.
 * `GET /openapi.json` — machine-readable contract; see [docs/ai-tool.md](docs/ai-tool.md) for an AI tool example.
 
 ## Layout

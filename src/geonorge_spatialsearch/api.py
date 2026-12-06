@@ -4,12 +4,12 @@ from __future__ import annotations
 
 from typing import Annotated, Literal
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field
 
 from .config import Config, SearchLimits
 from .geometry import Region
-from .search import QueryRejected, search
+from .search import QueryRejected, cell_info, search, viewport_occupancy
 from .store import Store
 
 Position = Annotated[list[float], Field(min_length=2, max_length=3, description="[longitude, latitude]")]
@@ -143,6 +143,32 @@ def create_app(store: Store, region: Region, limits: SearchLimits) -> FastAPI:
     @app.get("/datasets", operation_id="list_datasets", summary="Registry with eligibility and index status")
     def get_datasets() -> dict:
         return {"index": store.policy.describe(), "supported_region_lonlat": region.as_list(), "datasets": store.datasets()}
+
+    @app.get(
+        "/cells",
+        operation_id="viewport_occupancy",
+        summary="Occupied index cells (with dataset UUIDs) in a lon/lat bbox, for map display",
+    )
+    def get_cells(
+        bbox: Annotated[str, Query(description="min_lon,min_lat,max_lon,max_lat (WGS84)")],
+    ) -> dict:
+        try:
+            parts = tuple(float(v) for v in bbox.split(","))
+            if len(parts) != 4:
+                raise ValueError
+        except ValueError:
+            raise HTTPException(status_code=422, detail="bbox must be four comma-separated numbers") from None
+        try:
+            return viewport_occupancy(store, parts, region, limits.max_view_cells)
+        except QueryRejected as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    @app.get("/cells/{cell_id}", operation_id="cell_info", summary="Per-dataset status of one index cell")
+    def get_cell(cell_id: str) -> dict:
+        try:
+            return cell_info(store, cell_id)
+        except QueryRejected as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
 
     @app.get("/health")
     def health() -> dict:

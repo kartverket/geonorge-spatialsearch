@@ -140,3 +140,35 @@ def test_datasets_endpoint_includes_non_indexed(client):
 def test_openapi_describes_tool_operation(client):
     spec = client.get("/openapi.json").json()
     assert spec["paths"]["/search"]["post"]["operationId"] == "search_datasets_by_polygon"
+
+
+def test_viewport_cells_counts_datasets_per_cell(client):
+    cell = h3.latlng_to_cell(LAT0, LON0, 8)  # fixture point p00 lies on the synthetic line
+    body = client.get("/cells", params={"bbox": f"{LON0 - 0.01},{LAT0 - 0.01},{LON0 + 0.01},{LAT0 + 0.01}"}).json()
+    by = {c["cell"]: c["datasets"] for c in body["cells"]}
+    assert by[cell] == [POINTS, LINES]
+    assert body["resolution"] == 8 and body["view_cell_count"] >= len(by)
+    outside = client.get("/cells", params={"bbox": "40,10,41,11"}).json()  # outside the supported region
+    assert outside["cells"] == [] and outside["bbox"] is None
+
+
+@pytest.mark.parametrize("bbox", ["1,2,3", "10.5,63,10.4,64", "0,55,35,82"])  # malformed, inverted, too large
+def test_viewport_cells_rejections(client, bbox):
+    assert client.get("/cells", params={"bbox": bbox}).status_code == 422
+
+
+def test_cell_info_classifies_every_dataset(client):
+    cell = h3.latlng_to_cell(LAT0, LON0, 8)
+    body = client.get(f"/cells/{cell}").json()
+    status = {d["uuid"]: d["status"] for d in body["datasets"]}
+    assert status == {POINTS: "occupied", LINES: "occupied", POLYS: "not_occupied", EMPTY: "not_occupied",
+                      BOUNDED: "not_occupied", MISSING: "unknown"}
+    assert body["occupied_count"] == 2
+    bergen = client.get(f"/cells/{h3.latlng_to_cell(60.39, 5.32, 8)}").json()
+    assert {d["uuid"]: d["status"] for d in bergen["datasets"]}[BOUNDED] == "unknown"  # outside its bbox scope
+
+
+def test_cell_info_rejects_invalid_and_wrong_resolution(client):
+    assert client.get("/cells/not-a-cell").status_code == 422
+    r = client.get(f"/cells/{h3.latlng_to_cell(LAT0, LON0, 9)}")
+    assert r.status_code == 422 and "resolution" in r.json()["detail"]

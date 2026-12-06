@@ -1,15 +1,19 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import MapView, { type ScopeBox } from './MapView'
 import {
   ApiError,
+  getCellInfo,
   getDatasets,
+  getViewportCells,
   search,
   type Candidate,
+  type CellInfo,
   type DatasetsResponse,
   type QueryGeometry,
   type SearchResponse,
 } from './api'
 import { parseQueryGeoJSON, swapAxes } from './geo'
+import { cellColor, type BBox } from './choropleth'
 import './App.css'
 
 const EXAMPLES: Record<string, QueryGeometry> = {
@@ -85,8 +89,56 @@ export default function App() {
   const [searchError, setSearchError] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
   const [selected, setSelected] = useState<string | null>(null)
-  const [showQueryCells, setShowQueryCells] = useState(true)
-  const [tab, setTab] = useState<'results' | 'datasets'>('results')
+  const [tab, setTab] = useState<'results' | 'cell' | 'datasets'>('results')
+  const [occupancy, setOccupancy] = useState<ReadonlyMap<string, number>>(new Map())
+  const [viewError, setViewError] = useState<string | null>(null)
+  const [selectedCell, setSelectedCell] = useState<string | null>(null)
+  const [cellInfo, setCellInfo] = useState<CellInfo | null>(null)
+  const [cellError, setCellError] = useState<string | null>(null)
+  const viewRequest = useRef<{ timer?: number; abort?: AbortController }>({})
+
+  // Load dataset counts for the cells in view (debounced; stale requests are aborted).
+  const onViewCells = useCallback((bbox: BBox | null, cells: string[]) => {
+    const r = viewRequest.current
+    window.clearTimeout(r.timer)
+    r.abort?.abort()
+    if (!bbox || !cells.length) return
+    r.timer = window.setTimeout(() => {
+      const ctrl = new AbortController()
+      r.abort = ctrl
+      getViewportCells(bbox, ctrl.signal)
+        .then((res) => {
+          const counts = new Map(res.cells.map((c) => [c.cell, c.datasets.length]))
+          setOccupancy((prev) => {
+            const next = new Map(prev.size > 100_000 ? [] : prev)
+            // Cells absent from the response are known to be empty only if both sides
+            // covered the viewport with the same cells.
+            const complete = res.view_cell_count === cells.length
+            if (!complete) console.warn(`viewport cell count differs: server ${res.view_cell_count}, client ${cells.length}`)
+            for (const c of cells) {
+              const n = counts.get(c)
+              if (n !== undefined) next.set(c, n)
+              else if (complete) next.set(c, 0)
+            }
+            return next
+          })
+          setViewError(null)
+        })
+        .catch((e) => {
+          if (e?.name !== 'AbortError') setViewError(`Cannot load cell counts: ${e?.message ?? e}`)
+        })
+    }, 250)
+  }, [])
+
+  const onCellClick = useCallback((cell: string) => {
+    setSelectedCell(cell)
+    setCellInfo(null)
+    setCellError(null)
+    setTab('cell')
+    getCellInfo(cell)
+      .then(setCellInfo)
+      .catch((e) => setCellError(e instanceof ApiError ? `Rejected (HTTP ${e.status}): ${e.message}` : String(e)))
+  }, [])
 
   const loadRegistry = () =>
     getDatasets()
@@ -154,7 +206,9 @@ export default function App() {
     () => result?.candidates.find((c) => c.uuid === selected)?.matching_cells ?? [],
     [result, selected],
   )
-  const queryCells = useMemo(() => (showQueryCells ? (result?.query.cells ?? []) : []), [result, showQueryCells])
+  const queryCells = useMemo(() => result?.query.cells ?? [], [result])
+  const maxCount = registry?.datasets.length ?? 4
+  const legendSteps = Array.from({ length: maxCount + 1 }, (_, i) => i)
 
   return (
     <div className="app">
@@ -218,6 +272,9 @@ export default function App() {
           <button className={tab === 'results' ? 'active' : ''} onClick={() => setTab('results')}>
             Results
           </button>
+          <button className={tab === 'cell' ? 'active' : ''} onClick={() => setTab('cell')}>
+            Cell{selectedCell ? ` (${cellInfo?.occupied_count ?? '…'})` : ''}
+          </button>
           <button
             className={tab === 'datasets' ? 'active' : ''}
             onClick={() => {
@@ -245,10 +302,6 @@ export default function App() {
                     datasets in the prototype registry ({result.search_universe.unknown_dataset_count} unknown). This is not a
                     search of all of Geonorge.
                   </div>
-                  <label>
-                    <input type="checkbox" checked={showQueryCells} onChange={(e) => setShowQueryCells(e.target.checked)} /> show
-                    query cells
-                  </label>
                 </div>
 
                 <h3>Candidates ({result.candidates.length})</h3>
@@ -307,6 +360,50 @@ export default function App() {
           </section>
         )}
 
+        {tab === 'cell' && (
+          <section>
+            {!selectedCell && <p className="hint">Click a cell on the map to see which datasets occupy it.</p>}
+            {cellError && <div className="error">{cellError}</div>}
+            {selectedCell && !cellInfo && !cellError && <p className="hint">Loading {selectedCell}…</p>}
+            {cellInfo && (
+              <>
+                <div className="summary">
+                  <div>
+                    H3 cell <code>{cellInfo.cell}</code> (res {cellInfo.resolution})
+                  </div>
+                  <div>
+                    Centre {cellInfo.center_lonlat[1].toFixed(5)}° N, {cellInfo.center_lonlat[0].toFixed(5)}° E ·{' '}
+                    {cellInfo.occupied_count} of {cellInfo.datasets.length} datasets occupy this cell
+                  </div>
+                </div>
+                <ul>
+                  {cellInfo.datasets.map((d) => (
+                    <li key={d.uuid} className={`item ${d.status === 'unknown' ? 'unknown' : ''}`}>
+                      <div className="row">
+                        <span className={`badge ${d.status}`}>{d.status.replace('_', ' ')}</span>
+                        <DatasetTitle d={d} />
+                      </div>
+                      {d.reason && <div className="meta">{d.reason}</div>}
+                      {d.scope_relation && d.scope_relation !== 'within' && (
+                        <div className="meta">cell is '{d.scope_relation}' relative to the indexed scope</div>
+                      )}
+                      <Warnings items={d.warnings ?? []} />
+                    </li>
+                  ))}
+                </ul>
+                <details>
+                  <summary>Interpretation notes</summary>
+                  <ul className="notes">
+                    {cellInfo.notes.map((n) => (
+                      <li key={n}>{n}</li>
+                    ))}
+                  </ul>
+                </details>
+              </>
+            )}
+          </section>
+        )}
+
         {tab === 'datasets' && (
           <section>
             {registryError && <div className="error">Cannot load /datasets: {registryError}</div>}
@@ -345,18 +442,40 @@ export default function App() {
         )}
 
         <footer className="legend">
-          <span>
-            <i className="sw query" /> search area
-          </span>
-          <span>
-            <i className="sw qcell" /> query cells
-          </span>
-          <span>
-            <i className="sw mcell" /> matching cells (selected)
-          </span>
-          <span>
-            <i className="sw scope" /> indexed scope
-          </span>
+          <div className="ramp">
+            <span>Datasets per cell</span>
+            {legendSteps.map((n) => (
+              <i key={n} className="step" style={{ background: cellColor(n, maxCount, false).fill, color: n > maxCount / 2 ? 'white' : undefined }} title={`${n}`}>
+                {n}
+              </i>
+            ))}
+          </div>
+          <div className="ramp">
+            <span>…in search area</span>
+            {legendSteps.map((n) => (
+              <i key={n} className="step" style={{ background: cellColor(n, maxCount, true).fill, color: n > maxCount / 2 ? 'white' : undefined }} title={`${n}`}>
+                {n}
+              </i>
+            ))}
+          </div>
+          <div className="ramp">
+            <span>
+              <i className="sw query" /> search polygon
+            </span>
+            <span>
+              <i className="sw mcell" /> matching cells (selected candidate)
+            </span>
+            <span>
+              <i className="sw selcell" /> clicked cell
+            </span>
+            <span>
+              <i className="sw scope" /> indexed scope (bounded datasets)
+            </span>
+          </div>
+          <p className="hint">
+            Count = datasets with ≥1 indexed feature in the cell. Outside a dataset's indexed scope, 0 means unknown for
+            that dataset. Click a cell for details.
+          </p>
         </footer>
       </aside>
 
@@ -366,13 +485,21 @@ export default function App() {
           onGeometryChange={(g) => updateGeometry(g)}
           drawing={drawing}
           onDrawEnd={() => setDrawing(false)}
+          resolution={registry?.index.resolution ?? null}
+          occupancy={occupancy}
+          maxCount={maxCount}
           queryCells={queryCells}
           matchingCells={matchingCells}
+          selectedCell={selectedCell}
+          onCellClick={onCellClick}
+          onViewCells={onViewCells}
           scopes={scopes}
           region={registry?.supported_region_lonlat ?? null}
           fitKey={fitKey}
         />
-        <div className="map-label">Cells are an approximate search result, not object locations.</div>
+        <div className="map-label">
+          {viewError ?? 'H3 cells show indexed occupancy, an approximation; they are not object locations.'}
+        </div>
       </main>
     </div>
   )

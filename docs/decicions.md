@@ -182,6 +182,28 @@ query cell once a 100k-cell snapshot existed). The lookup uses `CROSS JOIN`, whi
 join order in SQLite, so each query cell is a primary-key probe (0.02 ms). A test asserts the
 query plan.
 
+## D19 Choropleth and cell inspection (map client)
+Requested: H3 grid always visible, hue = number of datasets per cell (0..4), green for cells
+in the search area, clickable cells. Implementation:
+* The browser computes the viewport grid with h3-js `polygonToCellsExperimental`
+  (overlapping) and the server `GET /cells` uses h3-py `h3shape_to_cells_experimental`
+  ('overlap') on the same clipped bbox; both gave 276 cells for a test box (unit test).
+  The server returns only occupied cells; absent cells are treated as 0 only if the
+  server's `view_cell_count` equals the client's count, otherwise as "not loaded".
+* "Always visible" is bounded: ≤ 20 000 cells per viewport (client and server); beyond
+  that the map shows a "zoom in" note instead of an aggregated/coarser grid, because H3
+  parent cells are not exact containers (AGENTS.md). Query cells stay visible regardless.
+* Colour max = registry size (4 now). The count says nothing about datasets whose indexed
+  scope does not cover the cell; the legend says so, and the cell panel reports those
+  datasets as `unknown`, never as absent.
+* Green = cells of the last search's server-side query cover (same policy as search), not a
+  client-side approximation; before Search is pressed no cells are green.
+* Clicked cell = `latLngToCell` of the click position (H3's own assignment).
+* Measured: at lat ~63° res 8 cells average 0.47 km² vs the global 0.74 km²; area/average
+  estimates undercounted cells by ~1.6×. Cell-count estimates (viewport and search
+  pre-check) now divide by the area of the cell at the centre; the viewport endpoint also
+  checks the exact count.
+
 ## Assumptions (unverified)
 * Planar lon/lat edges are an acceptable geometry model for Norwegian source data at
   res 7–10 (sources whose edges are meant geodesically could differ by < cm–m).

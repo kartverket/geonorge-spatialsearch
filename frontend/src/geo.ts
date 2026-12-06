@@ -1,22 +1,4 @@
-import { cellToBoundary } from 'h3-js'
 import type { LonLat, QueryGeometry } from './api'
-
-export interface CellFeature {
-  type: 'Feature'
-  id: string
-  properties: { cell: string }
-  geometry: { type: 'Polygon'; coordinates: LonLat[][] }
-}
-
-/** Cell outlines for display only, derived from H3 ids. Output is [lon, lat]. */
-export function cellsToFeatures(cells: Iterable<string>): CellFeature[] {
-  return [...new Set(cells)].sort().map((cell) => ({
-    type: 'Feature',
-    id: cell,
-    properties: { cell },
-    geometry: { type: 'Polygon', coordinates: [cellToBoundary(cell, true) as LonLat[]] },
-  }))
-}
 
 /** Parse user-pasted GeoJSON (geometry, Feature, or single-feature collection). */
 export function parseQueryGeoJSON(text: string): QueryGeometry {

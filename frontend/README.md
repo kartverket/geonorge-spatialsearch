@@ -7,7 +7,7 @@ geometry). Base map: Kartverket grey-scale topographic tiles (`cache.kartverket.
 ```bash
 npm install
 npm run dev            # http://localhost:5173, proxies /api -> http://127.0.0.1:8000
-npm test               # vitest: cell outline axis order, GeoJSON input parsing
+npm test               # vitest: cell outline axis order, colour ramp, viewport cover parity, GeoJSON parsing
 npm run build && npm run lint
 ```
 
@@ -28,6 +28,12 @@ If port 8000 is taken, run the API on another port and point the proxy at it:
 * Results in three separate groups: candidates (≥1 shared cell), no cell match (not proof
   of absence), unknown (with reason), plus index resolution, query cell count and the
   searched registry size.
-* Map layers: search polygon, query cells, matching cells of the selected candidate,
-  dataset indexed scopes, supported region. Cells are labelled as approximate.
+* H3 choropleth: the grid of the index resolution is drawn for the whole viewport (up to
+  20 000 cells; beyond that a "zoom in" note), coloured by the number of registry datasets
+  with ≥1 indexed feature in the cell (0 = almost transparent, 1..N light → dark blue, N =
+  registry size). Cells of the last search's query cover use a green ramp. Cells whose
+  count is not loaded yet are drawn as outlines only, never as 0.
+* Click a cell: the Cell tab lists every dataset as occupied / not occupied / unknown.
+* Other layers: search polygon, matching cells of the selected candidate (red outline),
+  clicked cell (black outline), dataset indexed scopes, supported region.
 * Datasets tab: registry with licence, eligibility, latest attempt and active snapshot.
