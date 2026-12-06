@@ -172,3 +172,46 @@ def test_cell_info_rejects_invalid_and_wrong_resolution(client):
     assert client.get("/cells/not-a-cell").status_code == 422
     r = client.get(f"/cells/{h3.latlng_to_cell(LAT0, LON0, 9)}")
     assert r.status_code == 422 and "resolution" in r.json()["detail"]
+
+
+@pytest.mark.parametrize("res", [4, 5, 6, 7])
+def test_aggregated_viewport_matches_cell_to_parent_rollup(client, indexed, res):
+    import sqlite3
+
+    bbox = (10.2, 63.35, 10.8, 63.6)
+    body = client.get("/cells", params={"bbox": ",".join(map(str, bbox)), "resolution": res}).json()
+    assert body["aggregated"] and body["resolution"] == res and body["index_resolution"] == 8
+    view = set(h3.h3shape_to_cells_experimental(
+        h3.LatLngPoly([(bbox[1], bbox[0]), (bbox[1], bbox[2]), (bbox[3], bbox[2]), (bbox[3], bbox[0])]), res, "overlap"))
+    with sqlite3.connect(indexed.path) as con:
+        rows = con.execute("SELECT d.uuid, o.cell_id FROM occupancy o JOIN datasets d ON d.active_snapshot_id = o.snapshot_id").fetchall()
+    expected: dict[str, set[str]] = {}
+    for uuid, cell in rows:
+        p = h3.cell_to_parent(cell, res)
+        if p in view:
+            expected.setdefault(p, set()).add(uuid)
+    assert {c["cell"]: set(c["datasets"]) for c in body["cells"]} == expected
+    assert expected  # the fixtures are inside this bbox
+
+
+def test_aggregated_cell_info_uses_descendants_for_scope(client):
+    from shapely.geometry import box as sbox
+
+    bounded = sbox(10.3, 63.4, 10.6, 63.5)  # BOUNDED dataset scope
+    for res in (4, 6, 7):
+        cell = h3.latlng_to_cell(LAT0, LON0, res)
+        body = client.get(f"/cells/{cell}").json()
+        status = {d["uuid"]: d for d in body["datasets"]}
+        assert body["aggregated"] and status[POINTS]["status"] == "occupied" and status[POINTS]["occupied_index_cells"] >= 1
+        inside = all(bounded.contains(cell_polygon_of(ch)) for ch in h3.cell_to_children(cell, 8))
+        assert status[BOUNDED]["status"] == ("not_occupied" if inside else "unknown")
+    assert client.get(f"/cells/{h3.latlng_to_cell(LAT0, LON0, 3)}").status_code == 422  # coarser than index - 4
+
+
+def cell_polygon_of(cell):
+    return Polygon([(lng, lat) for lat, lng in h3.cell_to_boundary(cell)])
+
+
+def test_display_resolution_out_of_range_rejected(client):
+    for res in (3, 9):
+        assert client.get("/cells", params={"bbox": "10.3,63.4,10.5,63.5", "resolution": res}).status_code == 422

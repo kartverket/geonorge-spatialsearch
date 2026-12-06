@@ -7,7 +7,7 @@ from pyproj import Geod
 from shapely.geometry import box
 from shapely.geometry.base import BaseGeometry
 
-from .cells import cell_polygon, cover
+from .cells import cell_polygon, cover, descendant_range
 from .config import INDEXABLE_ELIGIBILITY, SearchLimits
 from .geometry import GeometryError, Region, parse_query_geometry
 from .store import Store
@@ -164,46 +164,89 @@ def search(
 # --- Display helpers for the map client (not part of polygon search) -------------------
 
 
-def viewport_occupancy(store: Store, bbox: tuple[float, float, float, float], region: Region, max_cells: int) -> dict:
-    """Occupied cells (with dataset UUIDs) among the cells overlapping a lon/lat bbox.
+MAX_AGGREGATION_LEVELS = 4  # coarsest display resolution = index resolution - 4
 
-    For display only: the viewport is clipped to the supported region and covered with
-    H3's experimental ``overlap`` mode. Counts are exact lookups in active snapshots.
+
+def _check_display_resolution(store: Store, res: int) -> None:
+    lo = max(0, store.policy.resolution - MAX_AGGREGATION_LEVELS)
+    if not lo <= res <= store.policy.resolution:
+        raise QueryRejected(f"display resolution {res} outside {lo}..{store.policy.resolution}")
+
+
+def viewport_occupancy(
+    store: Store, bbox: tuple[float, float, float, float], region: Region, max_cells: int, resolution: int | None = None
+) -> dict:
+    """Cells overlapping a lon/lat bbox with the datasets that occupy them, for display.
+
+    At the index resolution these are exact occupancy lookups. At a coarser resolution
+    each cell is an aggregate over its index-resolution descendants (H3 hierarchy, one
+    primary-key range scan per cell); descendants do not exactly fill the parent hexagon.
+    The viewport is clipped to the supported region and covered with H3's experimental
+    ``overlap`` mode.
     """
+    res = store.policy.resolution if resolution is None else resolution
+    _check_display_resolution(store, res)
     x0, y0, x1, y1 = bbox
     if not (x0 < x1 and y0 < y1):
         raise QueryRejected("bbox must be min_lon,min_lat,max_lon,max_lat with min < max")
     cx0, cy0 = max(x0, region.min_lon), max(y0, region.min_lat)
     cx1, cy1 = min(x1, region.max_lon), min(y1, region.max_lat)
+    base = {"resolution": res, "index_resolution": store.policy.resolution, "aggregated": res < store.policy.resolution}
     if cx0 >= cx1 or cy0 >= cy1:
-        return {"resolution": store.policy.resolution, "bbox": None, "view_cell_count": 0, "cells": []}
+        return {**base, "bbox": None, "view_cell_count": 0, "cells": []}
     clipped = box(cx0, cy0, cx1, cy1)
-    if _estimate_cells(clipped, store.policy.resolution) > 2 * max_cells:
-        raise QueryRejected(f"viewport needs more than {max_cells} cells; zoom in")
+    if _estimate_cells(clipped, res) > 2 * max_cells:
+        raise QueryRejected(f"viewport needs more than {max_cells} cells at resolution {res}; zoom in or use a coarser resolution")
     shape = h3.LatLngPoly([(cy0, cx0), (cy0, cx1), (cy1, cx1), (cy1, cx0)])
-    view = h3.h3shape_to_cells_experimental(shape, store.policy.resolution, "overlap")
+    view = h3.h3shape_to_cells_experimental(shape, res, "overlap")
     if len(view) > max_cells:
-        raise QueryRejected(f"viewport covers {len(view)} cells; limit is {max_cells}; zoom in")
-    by_cell: dict[str, list[str]] = {}
-    for uuid, cells in store.lookup(view).items():
-        for c in cells:
-            by_cell.setdefault(c, []).append(uuid)
-    return {
-        "resolution": store.policy.resolution,
-        "bbox": [cx0, cy0, cx1, cy1],
-        "view_cell_count": len(view),
-        "cells": [{"cell": c, "datasets": sorted(u)} for c, u in sorted(by_cell.items())],
-    }
+        raise QueryRejected(f"viewport covers {len(view)} cells; limit is {max_cells}")
+    if base["aggregated"]:
+        agg = store.lookup_ranges((c, *descendant_range(c, store.policy.resolution)) for c in view)
+        cells = [{"cell": c, "datasets": sorted(u), "occupied_index_cells": sum(u.values())} for c, u in sorted(agg.items())]
+    else:
+        by_cell: dict[str, list[str]] = {}
+        for uuid, found in store.lookup(view).items():
+            for c in found:
+                by_cell.setdefault(c, []).append(uuid)
+        cells = [{"cell": c, "datasets": sorted(u)} for c, u in sorted(by_cell.items())]
+    return {**base, "bbox": [cx0, cy0, cx1, cy1], "view_cell_count": len(view), "cells": cells}
+
+
+def _descendants_relation(scope: dict | None, cell: str, res: int) -> str:
+    """Scope relation of the union of a cell's resolution-``res`` descendants (not of the
+    parent hexagon, which they do not exactly fill)."""
+    if not scope or scope.get("type") != "bbox":
+        return scope_relation(scope, cell_polygon(cell))
+    import shapely
+
+    pts = shapely.points([(lng, lat) for ch in h3.cell_to_children(cell, res) for lat, lng in h3.cell_to_boundary(ch)])
+    inside = shapely.contains_xy(box(*scope["bbox"]), shapely.get_x(pts), shapely.get_y(pts))
+    if inside.all():
+        return "within"
+    return "partial" if inside.any() or box(*scope["bbox"]).intersects(cell_polygon(cell)) else "outside"
 
 
 def cell_info(store: Store, cell: str) -> dict:
-    """Per-dataset status of one index cell: occupied, not_occupied or unknown."""
+    """Per-dataset status of one cell: occupied, not_occupied or unknown.
+
+    For a cell coarser than the index resolution (display aggregate), "occupied" means at
+    least one index-resolution descendant is occupied, and scope relations are evaluated
+    on the descendants.
+    """
     if not h3.is_valid_cell(cell):
         raise QueryRejected(f"{cell!r} is not a valid H3 cell")
-    if h3.get_resolution(cell) != store.policy.resolution:
-        raise QueryRejected(f"cell resolution {h3.get_resolution(cell)} differs from index resolution {store.policy.resolution}")
-    geom = cell_polygon(cell)
-    occupied = {u for u, cells in store.lookup([cell]).items() if cell in cells}
+    res = h3.get_resolution(cell)
+    try:
+        _check_display_resolution(store, res)
+    except QueryRejected as exc:
+        raise QueryRejected(f"cell resolution {res}: {exc}") from None
+    index_res = store.policy.resolution
+    aggregated = res < index_res
+    if aggregated:
+        counts = store.lookup_ranges([(cell, *descendant_range(cell, index_res))]).get(cell, {})
+    else:
+        counts = {u: 1 for u, cells in store.lookup([cell]).items() if cell in cells}
     out = []
     for d in store.datasets():
         item = {"uuid": d["uuid"], "title": d["title"], "metadata_url": d["metadata_url"], "synthetic": d["synthetic"]}
@@ -211,10 +254,12 @@ def cell_info(store: Store, cell: str) -> dict:
         if reason:
             out.append({**item, "status": "unknown", "reason": reason})
             continue
-        relation = scope_relation(d["active_snapshot"]["scope"], geom)
+        scope = d["active_snapshot"]["scope"]
+        relation = _descendants_relation(scope, cell, index_res) if aggregated else scope_relation(scope, cell_polygon(cell))
         warnings = stale_warnings(d)
-        if d["uuid"] in occupied:
-            out.append({**item, "status": "occupied", "scope_relation": relation, "warnings": warnings})
+        extra = {"occupied_index_cells": counts[d["uuid"]]} if aggregated and d["uuid"] in counts else {}
+        if d["uuid"] in counts:
+            out.append({**item, "status": "occupied", "scope_relation": relation, "warnings": warnings, **extra})
         elif relation == "within":
             out.append({**item, "status": "not_occupied", "scope_relation": relation, "warnings": warnings})
         else:
@@ -222,15 +267,21 @@ def cell_info(store: Store, cell: str) -> dict:
     order = {"occupied": 0, "not_occupied": 1, "unknown": 2}
     out.sort(key=lambda x: (order[x["status"]], x["uuid"]))
     lat, lng = h3.cell_to_latlng(cell)
+    notes = [
+        "occupied: at least one indexed feature of the dataset touches this cell (not a feature count).",
+        "not_occupied: no indexed feature in this cell within the indexed scope; not proof of absence.",
+        "unknown: the dataset is not indexed or the cell is not fully inside its indexed scope.",
+    ]
+    if aggregated:
+        notes.insert(0, f"Aggregated display cell (res {res}): statuses refer to its {7 ** (index_res - res)} "
+                        f"resolution-{index_res} descendants, which do not exactly fill this hexagon.")
     return {
         "cell": cell,
-        "resolution": store.policy.resolution,
+        "resolution": res,
+        "index_resolution": index_res,
+        "aggregated": aggregated,
         "center_lonlat": [lng, lat],
-        "occupied_count": len(occupied),
+        "occupied_count": len(counts),
         "datasets": out,
-        "notes": [
-            "occupied: at least one indexed feature of the dataset touches this cell (not a feature count).",
-            "not_occupied: no indexed feature in this cell within the indexed scope; not proof of absence.",
-            "unknown: the dataset is not indexed or the cell is not fully inside its indexed scope.",
-        ],
+        "notes": notes,
     }

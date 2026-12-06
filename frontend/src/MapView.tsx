@@ -13,10 +13,10 @@ import { fromLonLat, toLonLat, transformExtent } from 'ol/proj'
 import Polygon, { fromExtent } from 'ol/geom/Polygon'
 import Feature, { type FeatureLike } from 'ol/Feature'
 import type { Geometry, MultiPolygon } from 'ol/geom'
-import { latLngToCell } from 'h3-js'
+import { cellToParent, getResolution, latLngToCell } from 'h3-js'
 import 'ol/ol.css'
 import type { QueryGeometry } from './api'
-import { bboxCells, cellColor, cellRing, clipBBox, estimateCells, MAX_GRID_CELLS, type BBox } from './choropleth'
+import { bboxCells, cellColor, cellRing, chooseResolution, clipBBox, MAX_AGGREGATION_LEVELS, type BBox } from './choropleth'
 
 // Data in GeoJSON is WGS84 [lon, lat]; the map renders in Web Mercator.
 const fmt = new GeoJSON({ dataProjection: 'EPSG:4326', featureProjection: 'EPSG:3857' })
@@ -39,8 +39,10 @@ interface Props {
   matchingCells: string[]
   selectedCell: string | null
   onCellClick: (cell: string) => void
-  /** Grid cells currently in view (empty when zoomed out too far), with the clipped bbox. */
-  onViewCells: (bbox: BBox | null, cells: string[]) => void
+  /** Grid cells in view at the chosen display resolution (empty if none), with the clipped bbox. */
+  onViewCells: (bbox: BBox | null, cells: string[], resolution: number) => void
+  /** Zoom to this cell when `n` changes. */
+  zoomTo: { cell: string; n: number } | null
   scopes: ScopeBox[]
   region: BBox | null
   fitKey: number
@@ -104,9 +106,18 @@ export default function MapView(props: Props) {
     cb.current = props
   })
 
+  const gridRes = useRef<number | null>(null)
+  // Query cells (index resolution) mapped to the displayed resolution.
   const queryCellSet = useRef(new Set<string>())
 
-  // Grid features = cells in view ∪ query cells (so the search area stays visible when zoomed out).
+  const updateQuerySet = () => {
+    const res = gridRes.current ?? (cb.current.resolution === null ? null : cb.current.resolution - MAX_AGGREGATION_LEVELS)
+    queryCellSet.current = new Set(
+      res === null ? [] : cb.current.queryCells.map((c) => (getResolution(c) > res ? cellToParent(c, res) : c)),
+    )
+  }
+
+  // Grid features = cells in view ∪ search-area cells (so the search area stays visible when zoomed out).
   const rebuildGrid = () => {
     const s = sources.current.grid
     const wanted = new Set([...viewCells.current, ...queryCellSet.current])
@@ -188,22 +199,22 @@ export default function MapView(props: Props) {
       if (resolution === null || !region || !size) return
       const view = transformExtent(m.getView().calculateExtent(size), 'EPSG:3857', 'EPSG:4326') as BBox
       const bbox = clipBBox(view, region)
-      if (!bbox) {
+      const res = bbox ? chooseResolution(bbox, m.getView().getResolution() ?? 1, resolution) : null
+      gridRes.current = res
+      if (!bbox || res === null) {
         viewCells.current = []
-        setGridNote('Outside the supported region: no grid.')
-        cb.current.onViewCells(null, [])
+        setGridNote(bbox ? 'Zoom in to show the H3 grid.' : 'Outside the supported region: no grid.')
+        cb.current.onViewCells(null, [], resolution)
       } else {
-        const est = estimateCells(bbox, resolution)
-        if (est > MAX_GRID_CELLS) {
-          viewCells.current = []
-          setGridNote(`Zoom in to show the H3 grid (~${Math.round(est).toLocaleString()} cells in view; limit ${MAX_GRID_CELLS.toLocaleString()}).`)
-          cb.current.onViewCells(null, [])
-        } else {
-          viewCells.current = bboxCells(bbox, resolution)
-          setGridNote(null)
-          cb.current.onViewCells(bbox, viewCells.current)
-        }
+        viewCells.current = bboxCells(bbox, res)
+        setGridNote(
+          res < resolution
+            ? `Aggregated overview: H3 res ${res}. Each cell summarises its res-${resolution} index cells, which do not exactly fill the hexagon. Zoom in for index cells.`
+            : null,
+        )
+        cb.current.onViewCells(bbox, viewCells.current, res)
       }
+      updateQuerySet()
       rebuildGrid()
     }
     refreshGridRef.current = refreshGrid
@@ -212,7 +223,7 @@ export default function MapView(props: Props) {
       const { resolution, drawing } = cb.current
       if (drawing || resolution === null) return
       const [lon, lat] = toLonLat(e.coordinate)
-      cb.current.onCellClick(latLngToCell(lat, lon, resolution))
+      cb.current.onCellClick(latLngToCell(lat, lon, gridRes.current ?? resolution))
     })
     map.current = m
     emitRef.current = emit
@@ -231,7 +242,7 @@ export default function MapView(props: Props) {
   }, [props.occupancy, props.maxCount])
 
   useEffect(() => {
-    queryCellSet.current = new Set(props.queryCells)
+    updateQuerySet()
     rebuildGrid()
     gridLayer.current?.changed()
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -276,6 +287,12 @@ export default function MapView(props: Props) {
       map.current.getView().fit(extent, { padding: [60, 60, 60, 60], maxZoom: 16, duration: 300 })
     }
   }, [props.fitKey])
+
+  useEffect(() => {
+    if (!props.zoomTo || !map.current) return
+    const extent = cellFeature(props.zoomTo.cell).getGeometry()!.getExtent()
+    map.current.getView().fit(extent, { padding: [80, 80, 80, 80], duration: 300 })
+  }, [props.zoomTo])
 
   useEffect(() => {
     const s = sources.current.matchCells

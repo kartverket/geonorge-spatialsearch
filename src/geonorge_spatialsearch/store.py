@@ -73,6 +73,13 @@ LOOKUP_SQL = """SELECT d.uuid, o.cell_id FROM q
     JOIN datasets d ON d.active_snapshot_id = o.snapshot_id"""
 
 
+# One primary-key range scan per parent cell (descendant id range, see cells.descendant_range).
+RANGE_SQL = """SELECT r.parent, d.uuid, COUNT(*) FROM r
+    CROSS JOIN occupancy o ON o.cell_id BETWEEN r.lo AND r.hi
+    JOIN datasets d ON d.active_snapshot_id = o.snapshot_id
+    GROUP BY r.parent, d.uuid"""
+
+
 class IndexMismatchError(RuntimeError):
     pass
 
@@ -274,6 +281,17 @@ class Store:
     def snapshot_cells(self, snapshot_id: int) -> set[str]:
         with self._connect() as con:
             return {r[0] for r in con.execute("SELECT cell_id FROM occupancy WHERE snapshot_id=?", (snapshot_id,))}
+
+    def lookup_ranges(self, ranges: Iterable[tuple[str, str, str]]) -> dict[str, dict[str, int]]:
+        """(parent, lo, hi) id ranges -> {parent: {dataset uuid: occupied cells in range}}."""
+        with self._connect() as con:
+            con.execute("CREATE TEMP TABLE r (parent TEXT PRIMARY KEY, lo TEXT NOT NULL, hi TEXT NOT NULL) WITHOUT ROWID")
+            con.executemany("INSERT OR IGNORE INTO r VALUES (?, ?, ?)", ranges)
+            rows = con.execute(RANGE_SQL).fetchall()
+        out: dict[str, dict[str, int]] = {}
+        for parent, uuid, n in rows:
+            out.setdefault(parent, {})[uuid] = n
+        return out
 
     def lookup(self, cells: Iterable[str]) -> dict[str, set[str]]:
         """Map dataset UUID -> matching query cells, using active snapshots only."""

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { bboxCells, cellColor, cellRing, clipBBox, estimateCells } from './choropleth'
+import { bboxCells, cellColor, cellRing, chooseResolution, clipBBox, estimateCells } from './choropleth'
 
 // Values cross-checked against h3-py 4.5.1 (the backend binding).
 const CELL = '8808158dc7fffff' // contains lon 10.4, lat 63.43 at res 8
@@ -45,5 +45,21 @@ describe('clipBBox', () => {
   it('clips to the region and returns null when disjoint', () => {
     expect(clipBBox([-20, 50, 5, 60], [-10, 55, 35, 82])).toEqual([-10, 55, 5, 60])
     expect(clipBBox([40, 10, 41, 11], [-10, 55, 35, 82])).toBeNull()
+  })
+})
+
+describe('chooseResolution', () => {
+  // ~1000 x 900 px viewports; Web Mercator metres per pixel at OpenLayers zoom z = 156543 / 2^z
+  const mpp = (z: number) => 156543.03 / 2 ** z
+  it('uses the index resolution when zoomed in and coarser levels when zoomed out', () => {
+    expect(chooseResolution([10.35, 63.40, 10.45, 63.44], mpp(13), 8)).toBe(8)
+    const regional = chooseResolution([9.0, 63.0, 12.0, 64.0], mpp(9), 8)!
+    expect(regional).toBeLessThan(8)
+    expect(regional).toBeGreaterThanOrEqual(4)
+    expect(chooseResolution([4.0, 57.8, 31.5, 71.3], mpp(5), 8)).toBe(4)
+  })
+  it('never goes coarser than index - 4 and gives up when that is still too many cells', () => {
+    expect(chooseResolution([-10, 55, 35, 82], mpp(1), 8)).toBe(4) // whole supported region fits at res 4
+    expect(chooseResolution([-10, 55, 35, 82], mpp(1), 10)).toBeNull() // res 6 would need ~10^5 cells
   })
 })

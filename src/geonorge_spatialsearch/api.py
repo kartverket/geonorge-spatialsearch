@@ -147,10 +147,13 @@ def create_app(store: Store, region: Region, limits: SearchLimits) -> FastAPI:
     @app.get(
         "/cells",
         operation_id="viewport_occupancy",
-        summary="Occupied index cells (with dataset UUIDs) in a lon/lat bbox, for map display",
+        summary="Occupied cells (with dataset UUIDs) in a lon/lat bbox for map display; coarser resolutions aggregate the index hierarchy",
     )
     def get_cells(
         bbox: Annotated[str, Query(description="min_lon,min_lat,max_lon,max_lat (WGS84)")],
+        resolution: Annotated[
+            int | None, Query(description="display resolution (index resolution - 4 .. index resolution); default index")
+        ] = None,
     ) -> dict:
         try:
             parts = tuple(float(v) for v in bbox.split(","))
@@ -159,7 +162,7 @@ def create_app(store: Store, region: Region, limits: SearchLimits) -> FastAPI:
         except ValueError:
             raise HTTPException(status_code=422, detail="bbox must be four comma-separated numbers") from None
         try:
-            return viewport_occupancy(store, parts, region, limits.max_view_cells)
+            return viewport_occupancy(store, parts, region, limits.max_view_cells, resolution)
         except QueryRejected as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
 

@@ -123,13 +123,19 @@ export function search(geometry: QueryGeometry): Promise<SearchResponse> {
 
 export interface ViewportCells {
   resolution: number
+  index_resolution: number
+  aggregated: boolean
   bbox: [number, number, number, number] | null
   view_cell_count: number
-  cells: { cell: string; datasets: string[] }[]
+  cells: { cell: string; datasets: string[]; occupied_index_cells?: number }[]
 }
 
-export function getViewportCells(bbox: [number, number, number, number], signal?: AbortSignal): Promise<ViewportCells> {
-  return request(`/cells?bbox=${bbox.map((v) => v.toFixed(6)).join(',')}`, { signal })
+export function getViewportCells(
+  bbox: [number, number, number, number],
+  resolution: number,
+  signal?: AbortSignal,
+): Promise<ViewportCells> {
+  return request(`/cells?bbox=${bbox.map((v) => v.toFixed(6)).join(',')}&resolution=${resolution}`, { signal })
 }
 
 export type CellDatasetStatus = 'occupied' | 'not_occupied' | 'unknown'
@@ -137,9 +143,17 @@ export type CellDatasetStatus = 'occupied' | 'not_occupied' | 'unknown'
 export interface CellInfo {
   cell: string
   resolution: number
+  index_resolution: number
+  aggregated: boolean
   center_lonlat: [number, number]
   occupied_count: number
-  datasets: (DatasetRef & { status: CellDatasetStatus; reason?: string; scope_relation?: ScopeRelation; warnings?: string[] })[]
+  datasets: (DatasetRef & {
+    status: CellDatasetStatus
+    reason?: string
+    scope_relation?: ScopeRelation
+    warnings?: string[]
+    occupied_index_cells?: number
+  })[]
   notes: string[]
 }
 

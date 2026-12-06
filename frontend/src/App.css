@@ -51,3 +51,5 @@ li.item:has(input[type=radio]) { cursor: pointer; }
 .badge.not_occupied { background: #e5e7eb; color: #374151; }
 .badge.unknown { background: #fef3c7; color: #92400e; }
 code { font-size: 12px; }
+button.link { border: none; background: none; padding: 0; color: #1d4ed8; text-decoration: underline; font-size: 12px; }
+.grid-note { max-width: 70%; text-align: center; }

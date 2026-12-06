@@ -155,3 +155,18 @@ The pilot-bbox counts are identical to the WFS run (slice 3), consistent with bo
 distributions holding the same features there. The res-8 pilot run started before the
 lookup fix, so its latencies (6.8–10.2 ms median) are not comparable; the other runs used
 the fixed plan. Results in `experiments/results/` and `experiments/results/trondelag/`.
+
+## 2026-12-06 — hierarchical display (H3 id ranges)
+
+`viewport_occupancy` on the four-dataset store (median of 5, in-process):
+
+| view | display res | view cells | non-empty | latency |
+|---|---|---|---|---|
+| mainland Norway [4, 57.8, 31.5, 71.3] | 4 | 1 622 | 381 | 50 ms |
+| mainland Norway | 5 | 10 976 | 1 994 | 90 ms |
+| Trøndelag [8.5, 62.5, 12.5, 64.5] | 6 | 2 031 | 1 068 | 14 ms |
+| Trondheim region | 7 | 738 | 348 | 4 ms |
+| Trondheim | 8 (index) | 225 | 169 | 2 ms |
+
+Range scans: ~0.01 ms per parent (res 5–7), counts identical to a `cell_to_parent` rollup.
+H3 cell area at lat ~63°: res 8 ≈ 0.47 km² (global average 0.74 km²).

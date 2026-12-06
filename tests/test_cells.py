@@ -160,3 +160,22 @@ def test_duplicate_and_overlapping_features_union_once(policy):
     p = box(LON0, LAT0, LON0 + 0.01, LAT0 + 0.01)
     cells = cover(p, policy) | cover(p, policy) | cover(Point(LON0 + 0.005, LAT0 + 0.005), policy)
     assert cells == cover(p, policy)
+
+
+@pytest.mark.parametrize("parent_res", [0, 4, 6, 7])
+def test_descendant_range_contains_exactly_the_descendants(parent_res):
+    from geonorge_spatialsearch.cells import descendant_range
+
+    random.seed(parent_res)
+    seeds = [h3.latlng_to_cell(random.uniform(55, 80), random.uniform(-10, 35), RES) for _ in range(40)]
+    seeds += [h3.cell_to_center_child(p, RES) for p in h3.get_pentagons(parent_res)[:3]]  # pentagon parents
+    for c in seeds:
+        parent = h3.cell_to_parent(c, parent_res)
+        lo, hi = descendant_range(parent, RES)
+        assert lo <= c <= hi
+        if parent_res >= 4:
+            assert all(lo <= ch <= hi for ch in h3.cell_to_children(parent, RES))
+        for n in h3.grid_disk(c, 3):
+            assert (lo <= n <= hi) == (h3.cell_to_parent(n, parent_res) == parent)
+    with pytest.raises(ValueError):
+        descendant_range(h3.latlng_to_cell(LAT0, LON0, 9), RES)

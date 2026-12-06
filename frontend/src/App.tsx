@@ -95,10 +95,11 @@ export default function App() {
   const [selectedCell, setSelectedCell] = useState<string | null>(null)
   const [cellInfo, setCellInfo] = useState<CellInfo | null>(null)
   const [cellError, setCellError] = useState<string | null>(null)
+  const [zoomTo, setZoomTo] = useState<{ cell: string; n: number } | null>(null)
   const viewRequest = useRef<{ timer?: number; abort?: AbortController }>({})
 
   // Load dataset counts for the cells in view (debounced; stale requests are aborted).
-  const onViewCells = useCallback((bbox: BBox | null, cells: string[]) => {
+  const onViewCells = useCallback((bbox: BBox | null, cells: string[], resolution: number) => {
     const r = viewRequest.current
     window.clearTimeout(r.timer)
     r.abort?.abort()
@@ -106,7 +107,7 @@ export default function App() {
     r.timer = window.setTimeout(() => {
       const ctrl = new AbortController()
       r.abort = ctrl
-      getViewportCells(bbox, ctrl.signal)
+      getViewportCells(bbox, resolution, ctrl.signal)
         .then((res) => {
           const counts = new Map(res.cells.map((c) => [c.cell, c.datasets.length]))
           setOccupancy((prev) => {
@@ -370,7 +371,17 @@ export default function App() {
                 <div className="summary">
                   <div>
                     H3 cell <code>{cellInfo.cell}</code> (res {cellInfo.resolution})
+                    {cellInfo.aggregated && <span className="tag">aggregated</span>}
                   </div>
+                  {cellInfo.aggregated && (
+                    <div className="warning">
+                      Overview cell: statuses refer to its {7 ** (cellInfo.index_resolution - cellInfo.resolution)} res-
+                      {cellInfo.index_resolution} index cells (they do not exactly fill this hexagon).{' '}
+                      <button className="link" onClick={() => setZoomTo((z) => ({ cell: cellInfo.cell, n: (z?.n ?? 0) + 1 }))}>
+                        Zoom to cell
+                      </button>
+                    </div>
+                  )}
                   <div>
                     Centre {cellInfo.center_lonlat[1].toFixed(5)}° N, {cellInfo.center_lonlat[0].toFixed(5)}° E ·{' '}
                     {cellInfo.occupied_count} of {cellInfo.datasets.length} datasets occupy this cell
@@ -383,6 +394,12 @@ export default function App() {
                         <span className={`badge ${d.status}`}>{d.status.replace('_', ' ')}</span>
                         <DatasetTitle d={d} />
                       </div>
+                      {d.occupied_index_cells !== undefined && (
+                        <div className="meta">
+                          {d.occupied_index_cells} occupied res-{cellInfo.index_resolution} cell
+                          {d.occupied_index_cells === 1 ? '' : 's'} inside
+                        </div>
+                      )}
                       {d.reason && <div className="meta">{d.reason}</div>}
                       {d.scope_relation && d.scope_relation !== 'within' && (
                         <div className="meta">cell is '{d.scope_relation}' relative to the indexed scope</div>
@@ -473,8 +490,8 @@ export default function App() {
             </span>
           </div>
           <p className="hint">
-            Count = datasets with ≥1 indexed feature in the cell. Outside a dataset's indexed scope, 0 means unknown for
-            that dataset. Click a cell for details.
+            Count = datasets with ≥1 indexed feature in the cell (zoomed out: in any of its index cells). Outside a
+            dataset's indexed scope, 0 means unknown for that dataset. Click a cell for details.
           </p>
         </footer>
       </aside>
@@ -493,6 +510,7 @@ export default function App() {
           selectedCell={selectedCell}
           onCellClick={onCellClick}
           onViewCells={onViewCells}
+          zoomTo={zoomTo}
           scopes={scopes}
           region={registry?.supported_region_lonlat ?? null}
           fitKey={fitKey}

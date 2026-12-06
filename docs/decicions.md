@@ -190,19 +190,42 @@ in the search area, clickable cells. Implementation:
   ('overlap') on the same clipped bbox; both gave 276 cells for a test box (unit test).
   The server returns only occupied cells; absent cells are treated as 0 only if the
   server's `view_cell_count` equals the client's count, otherwise as "not loaded".
-* "Always visible" is bounded: ≤ 20 000 cells per viewport (client and server); beyond
-  that the map shows a "zoom in" note instead of an aggregated/coarser grid, because H3
-  parent cells are not exact containers (AGENTS.md). Query cells stay visible regardless.
+* Hierarchical overview (revised, see D20): the grid is always visible. The client picks the
+  finest display resolution between index-4 and index whose cells are ≥ 14 px wide and that
+  needs ≤ 20 000 cells; coarser cells aggregate their index-resolution descendants. The
+  earlier version hid the grid beyond 20 000 cells, arguing that H3 parents are not exact
+  containers; that conflated search semantics with display aggregation and was revised.
 * Colour max = registry size (4 now). The count says nothing about datasets whose indexed
   scope does not cover the cell; the legend says so, and the cell panel reports those
   datasets as `unknown`, never as absent.
 * Green = cells of the last search's server-side query cover (same policy as search), not a
-  client-side approximation; before Search is pressed no cells are green.
+  client-side approximation; before Search is pressed no cells are green. In the overview,
+  a coarse cell is green if any of the query cells descends from it.
 * Clicked cell = `latLngToCell` of the click position (H3's own assignment).
 * Measured: at lat ~63° res 8 cells average 0.47 km² vs the global 0.74 km²; area/average
   estimates undercounted cells by ~1.6×. Cell-count estimates (viewport and search
   pre-check) now divide by the area of the cell at the centre; the viewport endpoint also
   checks the exact count.
+
+## D20 Hierarchical display via H3 id ranges
+H3 ids store the resolution and then one 3-bit digit per level, coarse to fine, so every
+resolution-8 descendant of a parent lies in one contiguous id range (remaining digits 0..6,
+the rest 7) and no other resolution-8 cell does; 15-character lowercase hex ids sort like
+the integers. The cell-first occupancy primary key therefore answers "which datasets occur
+in this parent" with one B-tree range scan (`cells.descendant_range`, `Store.lookup_ranges`).
+No derived table or extra pipeline step is needed; search never uses it.
+* Verified: range membership ⇔ `cell_to_parent` descent for sampled cells, neighbours and
+  pentagon parents (unit test); range counts equal an exact `cell_to_parent` rollup on the
+  real index (300 parents each at res 5/6/7, 0 mismatches); query plan is
+  `SEARCH ... USING PRIMARY KEY (cell_id>? AND cell_id<?)` (test).
+* Display resolutions: index-4 .. index (res 4–8). Coarse cells: count = datasets with ≥ 1
+  occupied descendant. Cell panel: "occupied" = some descendant occupied (with the number
+  of occupied index cells); scope relations use the union of descendant cells (vertex
+  containment in the scope bbox), not the parent hexagon, because descendants do not
+  exactly fill the parent. The UI labels coarse cells as an aggregated overview.
+* Correction recorded: in the discussion before D20 the assistant first claimed a coarse
+  view would need a full table scan because "there is no spatial index"; the user pointed
+  out that H3 is the spatial index, and the id-range property was then verified.
 
 ## Assumptions (unverified)
 * Planar lon/lat edges are an acceptable geometry model for Norwegian source data at

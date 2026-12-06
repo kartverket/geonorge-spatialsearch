@@ -70,6 +70,26 @@ class CellPolicy:
         }
 
 
+def descendant_range(parent: str, res: int) -> tuple[str, str]:
+    """Smallest and largest possible resolution-``res`` descendant ids of ``parent``.
+
+    H3 ids store the resolution and then one 3-bit digit per level (coarse to fine);
+    descendants share the parent's digits, so every resolution-``res`` descendant lies in
+    [digits r+1..res = 0, digits r+1..res = 6] and no other resolution-``res`` cell does.
+    Fixed-length lowercase hex ids sort like the integers, so this is a string range.
+    """
+    r = h3.get_resolution(parent)
+    if not r <= res <= 15:
+        raise ValueError(f"descendant resolution {res} must be >= parent resolution {r}")
+    base = (h3.str_to_int(parent) & ~(0xF << 52)) | (res << 52)
+    lo = hi = base
+    for digit in range(r + 1, res + 1):
+        shift = (15 - digit) * 3
+        lo &= ~(7 << shift)
+        hi = (hi & ~(7 << shift)) | (6 << shift)
+    return h3.int_to_str(lo), h3.int_to_str(hi)
+
+
 def cell_polygon(cell: str) -> Polygon:
     """Cell boundary as a shapely polygon in (lon, lat) order."""
     return Polygon([(lng, lat) for lat, lng in h3.cell_to_boundary(cell)])

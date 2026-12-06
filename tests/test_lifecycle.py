@@ -157,3 +157,12 @@ def test_lookup_probes_occupancy_by_cell_primary_key(store, config):
         plan = [r[3] for r in con.execute("EXPLAIN QUERY PLAN " + LOOKUP_SQL)]
     assert any(step.startswith("SEARCH o USING PRIMARY KEY (cell_id=?)") for step in plan), plan
     assert not any(step.startswith("SCAN o") for step in plan), plan
+
+
+def test_range_lookup_uses_primary_key_range(store, config):
+    from geonorge_spatialsearch.store import RANGE_SQL
+
+    with sqlite3.connect(store.path) as con:
+        con.execute("CREATE TEMP TABLE r (parent TEXT PRIMARY KEY, lo TEXT NOT NULL, hi TEXT NOT NULL) WITHOUT ROWID")
+        plan = [r[3] for r in con.execute("EXPLAIN QUERY PLAN " + RANGE_SQL)]
+    assert any(step.startswith("SEARCH o USING PRIMARY KEY (cell_id>? AND cell_id<?)") for step in plan), plan
