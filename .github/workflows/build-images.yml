@@ -1,0 +1,80 @@
+name: Image Build
+
+on:
+  push:
+    branches:
+      - main
+
+env:
+  DOCKER_REGISTRY: ghcr.io
+  BACKEND_NAME: kartverket/geonorge-spatialsearch-demo-backend
+  FRONTEND_NAME: kartverket/geonorge-spatialsearch-demo-frontend
+
+jobs:
+  build_backend_image:
+    name: Build backend image
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Login to GitHub Container Registry
+        uses: docker/login-action@v4
+        with:
+          registry: ${{ env.DOCKER_REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+
+      - name: Run backend tests
+        uses: docker/build-push-action@v7
+        with:
+          context: ./
+          file: ./Dockerfile
+          target: test
+          push: false
+
+      - name: Build and push backend image
+        id: build_image
+        uses: docker/build-push-action@v7
+        with:
+          context: ./
+          file: ./Dockerfile
+          tags: ${{ env.DOCKER_REGISTRY }}/${{ env.BACKEND_NAME }}:latest
+          push: true
+
+      - name: Summarize image
+        run: echo "${{ env.DOCKER_REGISTRY }}/${{ env.BACKEND_NAME }}:latest@${{ steps.build_image.outputs.digest }}" >> "$GITHUB_STEP_SUMMARY"
+
+  build_frontend_image:
+    name: Build frontend image
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Login to GitHub Container Registry
+        uses: docker/login-action@v4
+        with:
+          registry: ${{ env.DOCKER_REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+
+      - name: Build and push frontend image
+        id: build_image
+        uses: docker/build-push-action@v7
+        with:
+          context: ./frontend
+          file: ./frontend/Dockerfile
+          tags: ${{ env.DOCKER_REGISTRY }}/${{ env.FRONTEND_NAME }}:latest
+          push: true
+
+      - name: Summarize image
+        run: echo "${{ env.DOCKER_REGISTRY }}/${{ env.FRONTEND_NAME }}:latest@${{ steps.build_image.outputs.digest }}" >> "$GITHUB_STEP_SUMMARY"
