@@ -15,7 +15,7 @@ datasets:
     eligibility: synthetic
     geometry_types: [Point, MultiPoint]
     scope: {type: full}
-    acquisition: {type: local_file, path: ../fixtures/synthetic/points_utm33.geojson, crs: "EPSG:25833"}
+    acquisition: {type: local_file, path: ../tests/fixtures/synthetic/points_utm33.geojson, crs: "EPSG:25833"}
 
   - name: SYNTHETIC lines
     uuid: 00000000-0000-4000-8000-000000000002
@@ -23,7 +23,7 @@ datasets:
     eligibility: synthetic
     geometry_types: [LineString, MultiLineString]
     scope: {type: full}
-    acquisition: {type: local_file, path: ../fixtures/synthetic/lines.geojson}
+    acquisition: {type: local_file, path: ../tests/fixtures/synthetic/lines.geojson}
 
   - name: SYNTHETIC polygons
     uuid: 00000000-0000-4000-8000-000000000003
@@ -31,25 +31,25 @@ datasets:
     eligibility: synthetic
     geometry_types: [Polygon, MultiPolygon]
     scope: {type: full}
-    acquisition: {type: local_file, path: ../fixtures/synthetic/polygons.geojson}
+    acquisition: {type: local_file, path: ../tests/fixtures/synthetic/polygons.geojson}
 
   - name: SYNTHETIC empty dataset
     uuid: 00000000-0000-4000-8000-000000000004
     synthetic: true
     eligibility: synthetic
     scope: {type: full}
-    acquisition: {type: local_file, path: ../fixtures/synthetic/empty.geojson}
+    acquisition: {type: local_file, path: ../tests/fixtures/synthetic/empty.geojson}
 
   - name: SYNTHETIC lat/lon axis-order points (EPSG:4326 authority order)
     uuid: 00000000-0000-4000-8000-000000000005
     synthetic: true
     eligibility: synthetic
     scope: {type: bbox, bbox: [10.3, 63.4, 10.6, 63.5]}
-    acquisition: {type: local_file, path: ../fixtures/synthetic/points_epsg4326_latlon.geojson, crs: "EPSG:4326", axis_order: authority}
+    acquisition: {type: local_file, path: ../tests/fixtures/synthetic/points_epsg4326_latlon.geojson, crs: "EPSG:4326", axis_order: authority}
 
   - name: SYNTHETIC unavailable dataset (source missing on purpose)
     uuid: 00000000-0000-4000-8000-000000000006
     synthetic: true
     eligibility: synthetic
     scope: {type: full}
-    acquisition: {type: local_file, path: ../fixtures/synthetic/does_not_exist.geojson}
+    acquisition: {type: local_file, path: ../tests/fixtures/synthetic/does_not_exist.geojson}

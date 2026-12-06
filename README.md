@@ -59,7 +59,12 @@ curl -s -X POST localhost:8000/search -H 'content-type: application/json' \
 | `store.py` | SQLite registry, snapshots, cell-first occupancy, atomic publish |
 | `search.py`, `api.py`, `cli.py` | search logic, HTTP layer, command line |
 | `config/` | `synthetic_datasets.yaml` (demo), `datasets.yaml` (curated real datasets, unverified) |
+| `tests/`, `tests/fixtures/synthetic/` | test suite; deterministic synthetic GeoJSON (also used by the demo config) |
+| `scripts/` | one-off utilities (fixture generation) |
+| `examples/` | example search polygons |
 | `docs/` | plan, decisions, experiment log, AI tool example |
+| `frontend/` | reserved for the minimal OpenLayers map client (not started) |
+| `experiments/` | reserved for evaluation scripts against reference intersections (not started) |
 
 ## Known limitations
 

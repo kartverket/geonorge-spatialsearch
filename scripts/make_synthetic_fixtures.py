@@ -9,7 +9,7 @@ from pathlib import Path
 
 from pyproj import Transformer
 
-OUT = Path(__file__).resolve().parent.parent / "fixtures" / "synthetic"
+OUT = Path(__file__).resolve().parent.parent / "tests" / "fixtures" / "synthetic"
 LON0, LAT0 = 10.40, 63.42  # around Trondheim
 
 
