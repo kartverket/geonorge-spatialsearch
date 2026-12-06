@@ -1,8 +1,18 @@
+# Curated real datasets. NOT YET VERIFIED against Geonorge metadata/services:
+# UUIDs, endpoints, layers, CRS and licences must be checked before acquisition.
+# `eligibility: unverified` makes the indexer refuse them (only open/synthetic are indexed).
+settings:
+  index:
+    resolution: 8
+
 datasets:
   - name: Brannstasjoner
     uuid: 0ccce81d-a72e-46ca-8bd9-57b362376485
     owner: DSB
     geometry_types: [Point]
+    eligibility: unverified
+    license: null  # unknown until verified
+    scope: {type: unknown}
     acquisition:
       type: geonorge_download
 
@@ -10,6 +20,9 @@ datasets:
     uuid: d1422d17-6d95-4ef1-96ab-8af31744dd63
     owner: Kartverket
     geometry_types: [LineString, MultiLineString, Point]
+    eligibility: unverified
+    license: null  # unknown until verified
+    scope: {type: unknown}
     acquisition:
       type: wfs
       url: https://wfs.geonorge.no/skwms1/wfs.turogfriluftsruter
@@ -18,6 +31,9 @@ datasets:
     uuid: 5857ec0a-8d2c-4cd8-baa2-0dc54ae213b4
     owner: Miljødirektoratet
     geometry_types: [Polygon, MultiPolygon]
+    eligibility: unverified
+    license: null  # unknown until verified
+    scope: {type: unknown}
     acquisition:
       type: atom
       url: https://pgisnedlasting.blob.core.windows.net/data/atom/atom_tjenestefeed.xml
@@ -26,6 +42,9 @@ datasets:
     uuid: 82cd33ef-52dd-4c83-b2d6-e55a0941b33b
     owner: NGU
     geometry_types: [Point]
+    eligibility: unverified
+    license: null  # unknown until verified
+    scope: {type: unknown}
     acquisition:
       type: ogc_api_features
       url: https://geo.ngu.no/api/features/grunnvannborehull

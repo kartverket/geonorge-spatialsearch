@@ -1,0 +1,55 @@
+# Demo registry of SYNTHETIC datasets (fabricated fixtures, not real Geonorge data).
+# UUIDs are deliberately non-Geonorge placeholders. Paths are relative to this file.
+settings:
+  index:
+    resolution: 8
+  region: [-10.0, 55.0, 35.0, 82.0]  # min_lon, min_lat, max_lon, max_lat
+  search:
+    max_vertices: 10000
+    max_query_cells: 100000
+
+datasets:
+  - name: SYNTHETIC points (EPSG:25833)
+    uuid: 00000000-0000-4000-8000-000000000001
+    synthetic: true
+    eligibility: synthetic
+    geometry_types: [Point, MultiPoint]
+    scope: {type: full}
+    acquisition: {type: local_file, path: ../fixtures/synthetic/points_utm33.geojson, crs: "EPSG:25833"}
+
+  - name: SYNTHETIC lines
+    uuid: 00000000-0000-4000-8000-000000000002
+    synthetic: true
+    eligibility: synthetic
+    geometry_types: [LineString, MultiLineString]
+    scope: {type: full}
+    acquisition: {type: local_file, path: ../fixtures/synthetic/lines.geojson}
+
+  - name: SYNTHETIC polygons
+    uuid: 00000000-0000-4000-8000-000000000003
+    synthetic: true
+    eligibility: synthetic
+    geometry_types: [Polygon, MultiPolygon]
+    scope: {type: full}
+    acquisition: {type: local_file, path: ../fixtures/synthetic/polygons.geojson}
+
+  - name: SYNTHETIC empty dataset
+    uuid: 00000000-0000-4000-8000-000000000004
+    synthetic: true
+    eligibility: synthetic
+    scope: {type: full}
+    acquisition: {type: local_file, path: ../fixtures/synthetic/empty.geojson}
+
+  - name: SYNTHETIC lat/lon axis-order points (EPSG:4326 authority order)
+    uuid: 00000000-0000-4000-8000-000000000005
+    synthetic: true
+    eligibility: synthetic
+    scope: {type: bbox, bbox: [10.3, 63.4, 10.6, 63.5]}
+    acquisition: {type: local_file, path: ../fixtures/synthetic/points_epsg4326_latlon.geojson, crs: "EPSG:4326", axis_order: authority}
+
+  - name: SYNTHETIC unavailable dataset (source missing on purpose)
+    uuid: 00000000-0000-4000-8000-000000000006
+    synthetic: true
+    eligibility: synthetic
+    scope: {type: full}
+    acquisition: {type: local_file, path: ../fixtures/synthetic/does_not_exist.geojson}

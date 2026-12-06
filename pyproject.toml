@@ -1,7 +1,32 @@
 [project]
 name = "geonorge-spatialsearch"
 version = "0.1.0"
-description = "Add your description here"
+description = "Prototype: polygon-based spatial dataset discovery for Geonorge using H3 dataset-cell occupancy"
 readme = "README.md"
 requires-python = ">=3.13"
-dependencies = []
+dependencies = [
+    "fastapi==0.165.2",
+    "h3==4.5.1",
+    "pyproj==3.8.0",
+    "pyyaml==6.0.4",
+    "shapely==2.2.0",
+    "uvicorn==0.55.0",
+]
+
+[dependency-groups]
+dev = [
+    "httpx==0.29.0",
+    "pytest==9.2.0",
+]
+
+[project.scripts]
+gss = "geonorge_spatialsearch.cli:main"
+
+[build-system]
+requires = ["uv_build>=0.10.3,<0.11"]
+build-backend = "uv_build"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = ["live: requires network access to external services (opt-in)"]
+addopts = "-m 'not live'"

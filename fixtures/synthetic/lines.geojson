@@ -1,0 +1,61 @@
+{
+ "type": "FeatureCollection",
+ "features": [
+  {
+   "type": "Feature",
+   "id": "long",
+   "properties": {
+    "synthetic": true
+   },
+   "geometry": {
+    "type": "LineString",
+    "coordinates": [
+     [
+      10.35,
+      63.4
+     ],
+     [
+      10.55,
+      63.480000000000004
+     ]
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "id": "multi",
+   "properties": {
+    "synthetic": true
+   },
+   "geometry": {
+    "type": "MultiLineString",
+    "coordinates": [
+     [
+      [
+       10.6,
+       63.42
+      ],
+      [
+       10.610000000000001,
+       63.421
+      ],
+      [
+       10.65,
+       63.45
+      ]
+     ],
+     [
+      [
+       10.700000000000001,
+       63.410000000000004
+      ],
+      [
+       10.7005,
+       63.4099
+      ]
+     ]
+    ]
+   }
+  }
+ ]
+}
