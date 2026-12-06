@@ -1,0 +1,31 @@
+datasets:
+  - name: Brannstasjoner
+    uuid: 0ccce81d-a72e-46ca-8bd9-57b362376485
+    owner: DSB
+    geometry_types: [Point]
+    acquisition:
+      type: geonorge_download
+
+  - name: Turrutebasen
+    uuid: d1422d17-6d95-4ef1-96ab-8af31744dd63
+    owner: Kartverket
+    geometry_types: [LineString, MultiLineString, Point]
+    acquisition:
+      type: wfs
+      url: https://wfs.geonorge.no/skwms1/wfs.turogfriluftsruter
+
+  - name: Naturvernområder
+    uuid: 5857ec0a-8d2c-4cd8-baa2-0dc54ae213b4
+    owner: Miljødirektoratet
+    geometry_types: [Polygon, MultiPolygon]
+    acquisition:
+      type: atom
+      url: https://pgisnedlasting.blob.core.windows.net/data/atom/atom_tjenestefeed.xml
+
+  - name: Grunnvannsborehull
+    uuid: 82cd33ef-52dd-4c83-b2d6-e55a0941b33b
+    owner: NGU
+    geometry_types: [Point]
+    acquisition:
+      type: ogc_api_features
+      url: https://geo.ngu.no/api/features/grunnvannborehull
